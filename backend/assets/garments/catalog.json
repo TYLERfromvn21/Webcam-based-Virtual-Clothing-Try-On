@@ -1,0 +1,108 @@
+{
+  "garments": [
+    {
+      "id": "top_tee_blue",
+      "name": "Blue T-shirt",
+      "category": "top",
+      "image": "top_tee_blue.png",
+      "anchors": {
+        "neck_center": [
+          256.0,
+          95.0
+        ],
+        "left_shoulder": [
+          130.0,
+          110.0
+        ],
+        "right_shoulder": [
+          382.0,
+          110.0
+        ],
+        "left_sleeve_end": [
+          40.0,
+          260.0
+        ],
+        "right_sleeve_end": [
+          472.0,
+          260.0
+        ],
+        "left_hem": [
+          140.0,
+          560.0
+        ],
+        "right_hem": [
+          372.0,
+          560.0
+        ]
+      }
+    },
+    {
+      "id": "top_tee_red",
+      "name": "Red striped T-shirt",
+      "category": "top",
+      "image": "top_tee_red.png",
+      "anchors": {
+        "neck_center": [
+          256.0,
+          95.0
+        ],
+        "left_shoulder": [
+          130.0,
+          110.0
+        ],
+        "right_shoulder": [
+          382.0,
+          110.0
+        ],
+        "left_sleeve_end": [
+          40.0,
+          260.0
+        ],
+        "right_sleeve_end": [
+          472.0,
+          260.0
+        ],
+        "left_hem": [
+          140.0,
+          560.0
+        ],
+        "right_hem": [
+          372.0,
+          560.0
+        ]
+      }
+    },
+    {
+      "id": "bottom_jeans",
+      "name": "Dark jeans",
+      "category": "bottom",
+      "image": "bottom_jeans.png",
+      "anchors": {
+        "left_waist": [
+          150.0,
+          40.0
+        ],
+        "right_waist": [
+          362.0,
+          40.0
+        ],
+        "left_knee": [
+          185.0,
+          400.0
+        ],
+        "right_knee": [
+          327.0,
+          400.0
+        ],
+        "left_hem": [
+          185.0,
+          730.0
+        ],
+        "right_hem": [
+          327.0,
+          730.0
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+backend/models/*.task
+backend/models/*.tflite
+backend/assets/user_garments/*
+!backend/assets/user_garments/catalog.json
+frontend/build/
+frontend/.dart_tool/

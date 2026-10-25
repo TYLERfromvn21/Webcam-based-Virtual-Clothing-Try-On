@@ -1,0 +1,46 @@
+"""End-to-end check of anchor geometry + TPS fitting + compositing with a synthetic pose
+(no MediaPipe needed)."""
+import numpy as np
+
+from app.algorithms.book_ch06_recognition.pose_estimation import PoseResult
+from app.garment.anchor_geometry import bottom_anchor_points, top_anchor_points
+from app.garment.bottom_garment_fitter import BottomGarmentFitter
+from app.garment.garment_catalog import GarmentCatalog
+from app.garment.top_garment_fitter import TopGarmentFitter
+
+
+def fake_pose(mirrored: bool = False) -> PoseResult:
+    pts = {"nose": (320, 120), "left_shoulder": (260, 200), "right_shoulder": (380, 200),
+           "left_elbow": (235, 280), "right_elbow": (405, 280), "left_wrist": (225, 350),
+           "right_wrist": (415, 350), "left_hip": (285, 380), "right_hip": (355, 380),
+           "left_knee": (280, 480), "right_knee": (360, 480), "left_ankle": (278, 590),
+           "right_ankle": (362, 590)}
+    if mirrored:  # image mirrored: person's "left" is now on the right of the image
+        pts = {k: (640 - x, y) for k, (x, y) in pts.items()}
+    p = {k: np.array(v, float) for k, v in pts.items()}
+    return PoseResult(p, {k: 1.0 for k in p}, {}, (640, 640))
+
+
+def test_anchor_sides_are_image_based_even_when_mirrored():
+    for mirrored in (False, True):
+        a = top_anchor_points(fake_pose(mirrored))
+        assert a["left_shoulder"][0] < a["right_shoulder"][0]
+        assert a["left_hem"][0] < a["right_hem"][0]
+        b = bottom_anchor_points(fake_pose(mirrored))
+        assert b["left_knee"][0] < b["right_knee"][0]
+
+
+def test_top_and_bottom_layers_land_on_the_body():
+    cat = GarmentCatalog()
+    top, bottom = cat.get("top_tee_blue"), cat.get("bottom_jeans")
+    assert top is not None and bottom is not None, "run scripts/generate_sample_garments.py first"
+    pose = fake_pose()
+    layer = TopGarmentFitter().fit((640, 640), top, pose)
+    alpha = layer[..., 3] > 128
+    ys, xs = np.nonzero(alpha)
+    assert alpha.sum() > 5000
+    assert 150 < ys.min() < 230 and 380 < ys.max() < 470       # shoulders .. below hips
+    assert 200 < xs.min() < 280 and 360 < xs.max() < 450       # roughly shoulder width + sleeves
+    legs = BottomGarmentFitter().fit((640, 640), bottom, pose)[..., 3] > 128
+    ys, _ = np.nonzero(legs)
+    assert ys.min() < 400 and ys.max() > 560
