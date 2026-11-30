@@ -3,9 +3,15 @@
 import numpy as np
 
 from app.algorithms.book_ch06_recognition.pose_estimation import PoseResult
-from app.garment.anchor_geometry import bottom_anchor_points, top_anchor_points
+from app.garment.anchor_geometry import (
+    bottom_anchor_points,
+    top_anchor_points,
+    torso_polygon,
+    torso_seed_polygon,
+)
 from app.garment.bottom_garment_fitter import BottomGarmentFitter
 from app.garment.garment_catalog import GarmentCatalog
+from app.garment.garment_region_proposal import propose_region
 from app.garment.top_garment_fitter import TopGarmentFitter
 
 
@@ -44,3 +50,32 @@ def test_top_and_bottom_layers_land_on_the_body():
     legs = BottomGarmentFitter().fit((640, 640), bottom, pose)[..., 3] > 128
     ys, _ = np.nonzero(legs)
     assert ys.min() < 400 and ys.max() > 560
+
+
+def test_top_fitter_uses_person_silhouette_and_accepts_person_mask():
+    cat = GarmentCatalog()
+    top = cat.get("top_tee_blue")
+    assert top is not None, "run scripts/generate_sample_garments.py first"
+
+    pose = fake_pose()
+    person = np.zeros((640, 640), dtype=np.float32)
+    person[100:450, 275:421] = 1.0
+    fitter = TopGarmentFitter(enable_cylinder=False)
+    base_anchors = top_anchor_points(pose)
+    fitted_anchors = fitter.body_anchors(pose, person)
+
+    assert base_anchors is not None and fitted_anchors is not None
+    assert not np.array_equal(fitted_anchors["left_mid_side"], base_anchors["left_mid_side"])
+    assert not np.array_equal(fitted_anchors["right_mid_side"], base_anchors["right_mid_side"])
+    assert fitter.fit((640, 640), top, pose, person) is not None
+
+
+def test_top_extraction_uses_collar_seed_polygon():
+    pose = fake_pose()
+    actual = propose_region(pose, "top")
+    expected = torso_seed_polygon(pose)
+    previous = torso_polygon(pose)
+
+    assert actual is not None and expected is not None and previous is not None
+    np.testing.assert_array_equal(actual, expected)
+    assert not np.array_equal(actual, previous)

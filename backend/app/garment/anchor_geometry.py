@@ -129,3 +129,67 @@ def legs_polygon(pose: PoseResult, margin: float = 0.2) -> np.ndarray | None:
         pts["left_hem"] + half * 0.8, pts["left_hem"] - half * 0.8,
         pts["left_knee"] - half,
     ])
+
+
+def silhouette_side_ratios(
+    anchors: dict[str, np.ndarray], person: np.ndarray,
+    clamp: tuple[float, float] = (0.9, 1.35), pad: float = 1.04,
+) -> tuple[float, float] | None:
+    """Ratio of person-mask half-width to pose half-width at mid-torso, per side."""
+    lm, rm = anchors["left_mid_side"], anchors["right_mid_side"]
+    center = (lm + rm) / 2
+    half = float(np.linalg.norm(rm - lm)) / 2
+    if half < 4.0:
+        return None
+    axis = (rm - lm) / (2 * half)
+    h, w = person.shape[:2]
+    cx, cy = int(round(center[0])), int(round(center[1]))
+    if not (0 <= cx < w and 0 <= cy < h) or person[cy, cx] < 0.5:
+        return None
+    reach = int(half * 2)
+    t = np.arange(reach)
+
+    def edge(direction: np.ndarray) -> float:
+        xs = np.clip(np.round(center[0] + direction[0] * t).astype(int), 0, w - 1)
+        ys = np.clip(np.round(center[1] + direction[1] * t).astype(int), 0, h - 1)
+        outside = np.flatnonzero(person[ys, xs] < 0.5)
+        return float(outside[0]) if outside.size else float(reach)
+
+    lo, hi = clamp
+    return (float(np.clip(edge(-axis) * pad / half, lo, hi)),
+            float(np.clip(edge(axis) * pad / half, lo, hi)))
+
+
+def apply_side_ratios(
+    anchors: dict[str, np.ndarray], ratios: tuple[float, float]
+) -> dict[str, np.ndarray]:
+    lm, rm = anchors["left_mid_side"], anchors["right_mid_side"]
+    center = (lm + rm) / 2
+    out = dict(anchors)
+    out["left_mid_side"] = center + (lm - center) * ratios[0]
+    out["right_mid_side"] = center + (rm - center) * ratios[1]
+    return out
+
+
+def torso_seed_polygon(
+    pose: PoseResult, margin: float = 0.15, hem_drop: float = 0.15,
+    collar_lift: float = 0.25, collar_half: float = 0.30,
+) -> np.ndarray | None:
+    """Extraction seed: like torso_polygon, but rises over the collar and reaches the hem."""
+    pts = top_anchor_points(pose, shoulder_margin=margin, hip_margin=margin, hem_drop=hem_drop)
+    if pts is None:
+        return None
+    shoulders = pts["right_shoulder"] - pts["left_shoulder"]
+    width = max(float(np.linalg.norm(shoulders)), 1.0)
+    lateral = shoulders / width
+    neck_up = pts["neck_center"] - (pts["left_shoulder"] + pts["right_shoulder"]) / 2
+    up_norm = float(np.linalg.norm(neck_up))
+    up = neck_up / up_norm if up_norm > 1e-6 else np.array([0.0, -1.0])
+    neck = pts["neck_center"]
+    top = neck + up * width * collar_lift
+    left_collar = neck - lateral * width * collar_half + up * width * collar_lift * 0.8
+    right_collar = neck + lateral * width * collar_half + up * width * collar_lift * 0.8
+    return np.array([
+        pts["left_sleeve_end"], pts["left_shoulder"], left_collar, top, right_collar,
+        pts["right_shoulder"], pts["right_sleeve_end"], pts["right_hem"], pts["left_hem"],
+    ])

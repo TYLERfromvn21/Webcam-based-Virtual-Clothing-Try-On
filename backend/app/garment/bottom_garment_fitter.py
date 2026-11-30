@@ -13,5 +13,8 @@ from .garment_fitter_base import GarmentFitter
 class BottomGarmentFitter(GarmentFitter):
     category = "bottom"
 
-    def body_anchors(self, pose: PoseResult) -> dict[str, np.ndarray] | None:
+    def body_anchors(
+        self, pose: PoseResult, person: np.ndarray | None = None
+    ) -> dict[str, np.ndarray] | None:
+        # `person` is accepted for interface compatibility; bottoms do not use it yet.
         return bottom_anchor_points(pose)

@@ -3,6 +3,7 @@
 Stages:
  1. Pick the largest person                              Book 6.3
  2. Region proposal from keypoints + skin exclusion      Slide Chap01 colour, Book 2.3
+ 2b. Person segmentation as a hard background constraint Book 6.4
  3. GrabCut (MRF / graph cut)                            Book 4.3, 7.5
  4. Morphology + largest connected component + holes     Book 3.3
  5. Soft alpha via trimap / distance transform           Book 10.4, 3.3.3
@@ -17,13 +18,14 @@ import cv2
 import numpy as np
 
 from ..algorithms.book_ch03_image_processing.connected_components import fill_holes, largest_component
-from ..algorithms.book_ch03_image_processing.morphological_operations import clean_mask
+from ..algorithms.book_ch03_image_processing.morphological_operations import clean_mask, dilate
 from ..algorithms.book_ch04_model_fitting.grabcut_mrf_segmentation import build_init_mask, grabcut_from_mask
+from ..algorithms.book_ch06_recognition.person_segmentation import PersonSegmenter
 from ..algorithms.book_ch06_recognition.pose_estimation import PoseEstimator
 from ..algorithms.book_ch10_computational_photography.alpha_matting_compositing import refine_alpha
 from ..algorithms.book_ch10_computational_photography.image_inpainting import inpaint_missing
 from ..algorithms.slide02_point_processing_filtering.antialiased_downsampling import resize_to_width
-from ..config import POSE_MODEL_PATH
+from ..config import POSE_MODEL_PATH, SEGMENTER_MODEL_PATH
 from ..garment.garment_canonicalizer import canonicalize
 from ..garment.garment_catalog import Garment, GarmentCatalog
 from ..garment.garment_region_proposal import propose_region, skin_mask_ycrcb
@@ -41,6 +43,7 @@ class GarmentExtractionPipeline:
     def __init__(self, catalog: GarmentCatalog) -> None:
         self.catalog = catalog
         self._pose = PoseEstimator(POSE_MODEL_PATH, "image", num_poses=4) if POSE_MODEL_PATH.exists() else None
+        self._segmenter = PersonSegmenter(SEGMENTER_MODEL_PATH)
         self.timer = StageTimer()
 
     def run(self, image_bgr: np.ndarray, category: str, name: str, max_width: int = 800,
@@ -67,6 +70,15 @@ class GarmentExtractionPipeline:
             skin = skin_mask_ycrcb(image)
         with self.timer.measure("grabcut_initial_mask"):
             init = build_init_mask(image.shape[:2], polygon, skin)
+        with self.timer.measure("person_segmentation_constraint"):
+            person = self._segmenter.segment(image)
+            if self._segmenter.available:
+                # Anything clearly outside the person (backdrop, props) can never be garment.
+                # The segmenter is low-resolution, so grow its mask a little before using it.
+                grow = max(3, int(0.012 * image.shape[1]))
+                person_zone = dilate((person > 0.4).astype(np.uint8), grow) > 0
+                if person_zone.mean() > 0.02:  # ignore a failed/empty segmentation
+                    init[~person_zone] = cv2.GC_BGD
         with self.timer.measure("grabcut_mrf_segmentation"):
             mask = grabcut_from_mask(image, init, iterations=5)
         with self.timer.measure("morphology_components_hole_filling"):
@@ -89,5 +101,6 @@ class GarmentExtractionPipeline:
         log.info("Photo extraction timings: %s", " | ".join(
             f"{stage}={ms:.2f} ms" for stage, ms in timings.items()))
         if return_debug:
-            return garment, {"mask": mask, "init": init, "skin": skin, "canonical": canonical}
+            return garment, {"mask": mask, "init": init, "skin": skin, "person": person,
+                             "canonical": canonical}
         return garment

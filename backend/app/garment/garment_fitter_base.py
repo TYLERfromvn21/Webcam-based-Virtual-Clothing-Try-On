@@ -14,7 +14,11 @@ class GarmentFitter:
 
     category: str = ""
 
-    def body_anchors(self, pose: PoseResult) -> dict[str, np.ndarray] | None:
+    def body_anchors(
+        self, pose: PoseResult, person: np.ndarray | None = None
+    ) -> dict[str, np.ndarray] | None:
+        """Destination anchors in frame pixels. `person` is the optional soft person mask
+        (float, 0..1, frame-sized); subclasses may use it to follow the body silhouette."""
         raise NotImplementedError
 
     def prepare_texture(self, garment: Garment, pose: PoseResult) -> np.ndarray:
@@ -22,10 +26,14 @@ class GarmentFitter:
         return garment.rgba
 
     def fit(
-        self, frame_shape: tuple[int, int], garment: Garment, pose: PoseResult
+        self,
+        frame_shape: tuple[int, int],
+        garment: Garment,
+        pose: PoseResult,
+        person: np.ndarray | None = None,
     ) -> np.ndarray | None:
         """Return a BGRA float32 layer the size of the frame (alpha in 0..255), or None."""
-        dst_anchors = self.body_anchors(pose)
+        dst_anchors = self.body_anchors(pose, person)
         if dst_anchors is None:
             return None
         source_anchors = dict(garment.anchors)

@@ -163,7 +163,7 @@ class RealtimeTryOnPipeline:
 
     def _render_layer(self, current, frame, person, fitter, garment: Garment, pose) -> np.ndarray:
         with self.timer.measure("garment_fit_tps_and_2_5d"):
-            layer = fitter.fit(frame.shape[:2], garment, pose)
+            layer = fitter.fit(frame.shape[:2], garment, pose, person)
         if layer is None:
             return current
         rgb = layer[..., :3]

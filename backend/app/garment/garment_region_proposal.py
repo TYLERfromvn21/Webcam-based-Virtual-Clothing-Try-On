@@ -10,7 +10,7 @@ import numpy as np
 
 from ..algorithms.book_ch03_image_processing.morphological_operations import clean_mask
 from ..algorithms.book_ch06_recognition.pose_estimation import PoseResult
-from .anchor_geometry import legs_polygon, torso_polygon
+from .anchor_geometry import legs_polygon, torso_seed_polygon
 
 
 def skin_mask_ycrcb(image_bgr: np.ndarray) -> np.ndarray:
@@ -21,5 +21,9 @@ def skin_mask_ycrcb(image_bgr: np.ndarray) -> np.ndarray:
 
 
 def propose_region(pose: PoseResult, category: str) -> np.ndarray | None:
-    """Polygon where the garment is expected, derived from keypoints."""
-    return torso_polygon(pose) if category == "top" else legs_polygon(pose)
+    """Polygon where the garment is expected, derived from keypoints.
+
+    Tops use torso_seed_polygon (rises over the collar, reaches the hem); torso_polygon
+    stays unchanged because the live pipeline's forearm occlusion depends on it.
+    """
+    return torso_seed_polygon(pose) if category == "top" else legs_polygon(pose)
