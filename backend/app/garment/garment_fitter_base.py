@@ -46,5 +46,21 @@ class GarmentFitter:
             return None
         src = np.array([source_anchors[n] for n in names], dtype=np.float64)
         dst = np.array([dst_anchors[n] for n in names], dtype=np.float64)
+        roi = self._roi(frame_shape, garment.rgba.shape, src, dst)
+        if roi is None:
+            return None
         texture = self.prepare_texture(garment, pose)
-        return warp_with_control_points(texture, src, dst, frame_shape, grid_step=12).astype(np.float32)
+        return warp_with_control_points(texture, src, dst, frame_shape, grid_step=12, roi=roi).astype(np.float32)
+
+    @staticmethod
+    def _roi(frame_shape, texture_shape, src, dst, margin=0.2):
+        h, w = frame_shape
+        th, tw = texture_shape[:2]
+        A, *_ = np.linalg.lstsq(np.c_[src, np.ones(len(src))], dst, rcond=None)
+        corners = np.array([[0, 0], [tw, 0], [0, th], [tw, th]], dtype=np.float64)
+        mapped = np.c_[corners, np.ones(4)] @ A
+        (x0, y0), (x1, y1) = mapped.min(axis=0), mapped.max(axis=0)
+        mx, my = (x1 - x0) * margin + 8, (y1 - y0) * margin + 8
+        x0, y0 = int(max(x0 - mx, 0)), int(max(y0 - my, 0))
+        x1, y1 = int(min(x1 + mx, w)), int(min(y1 + my, h))
+        return None if (x1 - x0 < 8 or y1 - y0 < 8) else (x0, y0, x1, y1)

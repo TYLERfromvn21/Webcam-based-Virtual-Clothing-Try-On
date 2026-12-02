@@ -46,11 +46,26 @@ def warp_with_control_points(
     out_shape: tuple[int, int],
     grid_step: int = 16,
     regularization: float = 1e-3,
+    roi: tuple[int, int, int, int] | None = None,
 ) -> np.ndarray:
     """Warp `image` so that src_points land on dst_points (both (N, 2) pixel coordinates).
 
     The spline is fitted in the inverse direction (dst -> src) because we use inverse warping.
+
+    `roi` = (x0, y0, x1, y1) in output pixels. When given, only that rectangle is warped
+    (the cost scales with its area) and the rest of the output is zero. The result still
+    has the full `out_shape`, and pixels inside the ROI are identical to the full warp.
     """
     tps = ThinPlateSpline(regularization).fit(dst_points, src_points)
-    map_x, map_y = build_dense_maps(tps.transform, out_shape, grid_step)
-    return warp_with_maps(image, map_x, map_y)
+    if roi is None:
+        map_x, map_y = build_dense_maps(tps.transform, out_shape, grid_step)
+        return warp_with_maps(image, map_x, map_y)
+
+    x0, y0, x1, y1 = roi
+    offset = np.array([x0, y0], dtype=np.float64)
+    map_x, map_y = build_dense_maps(
+        lambda pts: tps.transform(pts + offset), (y1 - y0, x1 - x0), grid_step)
+    patch = warp_with_maps(image, map_x, map_y)
+    out = np.zeros(tuple(out_shape) + patch.shape[2:], dtype=patch.dtype)
+    out[y0:y1, x0:x1] = patch
+    return out

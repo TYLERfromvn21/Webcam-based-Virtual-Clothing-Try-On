@@ -14,6 +14,7 @@ POSE_MODEL_FULL_PATH = MODELS_DIR / "pose_landmarker_full.task"
 POSE_MODEL_LITE_PATH = MODELS_DIR / "pose_landmarker_lite.task"
 # Prefer the more accurate model when present; keep Lite as a local fallback.
 POSE_MODEL_PATH = POSE_MODEL_FULL_PATH if POSE_MODEL_FULL_PATH.exists() else POSE_MODEL_LITE_PATH
+# POSE_MODEL_PATH = POSE_MODEL_LITE_PATH
 SEGMENTER_MODEL_PATH = MODELS_DIR / "selfie_segmenter.tflite"
 
 
@@ -26,6 +27,8 @@ class Settings:
 
     # Slide 02: anti-aliased down-sampling before heavy processing.
     process_width: int = 640
+
+    segment_every: int = 3  # run segmentation every N frames (1 = every frame)
 
     # Photometric adaptation strength (0 = off, 1 = full Reinhard transfer).
     illumination_strength: float = 0.25
@@ -43,7 +46,7 @@ class Settings:
     min_visibility: float = 0.5
 
     # Draw the pose skeleton and garment fitting anchors on the output for debugging.
-    show_pose_landmarks: bool = True
+    show_pose_landmarks: bool = False
 
     # Draw the FPS and estimated distance HUD.
     debug_overlay: bool = False
