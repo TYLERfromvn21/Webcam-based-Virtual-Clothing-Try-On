@@ -1,7 +1,7 @@
 """Human pose estimation (deep CNN keypoint detector via MediaPipe Pose Landmarker).
 
-Source: Szeliski Book, Chapter 5.4 "Convolutional neural networks" and Section 6.3 "Object
-detection" (human pose estimation). This is the DEEP branch of the project; the classical
+Source: Szeliski Book, Chapter 5.4 "Convolutional neural networks" and Section 6.4.5 "Pose
+estimation". This is the DEEP branch of the project; the classical
 branch (template matching, Slide Chap03) is used as the baseline to compare against.
 
 Keypoints are returned in pixel coordinates by NAME. Left/right naming follows MediaPipe
@@ -63,6 +63,7 @@ class PoseResult:
     visibility: dict[str, float]                # name -> [0, 1]
     world: dict[str, np.ndarray] = field(default_factory=dict)  # name -> (x, y, z) metres
     image_size: tuple[int, int] = (0, 0)        # (width, height)
+    person_mask: np.ndarray | None = None      # float foreground confidence, when requested
 
     def has(self, names: list[str], min_visibility: float = 0.5) -> bool:
         return all(n in self.points and self.visibility.get(n, 0.0) >= min_visibility for n in names)
@@ -84,7 +85,8 @@ class PoseResult:
 class PoseEstimator:
     """Thin wrapper around mediapipe.tasks PoseLandmarker (lazy import)."""
 
-    def __init__(self, model_path: Path, running_mode: str = "video", num_poses: int = 1) -> None:
+    def __init__(self, model_path: Path, running_mode: str = "video", num_poses: int = 1,
+                 *, segmentation: bool = False) -> None:
         import mediapipe as mp
         from mediapipe.tasks import python as mp_python
         from mediapipe.tasks.python import vision
@@ -103,6 +105,7 @@ class PoseEstimator:
             min_pose_detection_confidence=0.5,
             min_pose_presence_confidence=0.5,
             min_tracking_confidence=0.5,
+            output_segmentation_masks=segmentation,
         )
         self._landmarker = vision.PoseLandmarker.create_from_options(options)
         self._t0 = time.monotonic()
@@ -130,6 +133,12 @@ class PoseEstimator:
                 vis[name] = float(lm.visibility if lm.visibility is not None else 1.0)
                 if world is not None:
                     wrl[name] = np.array([world[idx].x, world[idx].y, world[idx].z])
-            people.append(PoseResult(pts, vis, wrl, (w, h)))
+            mask = None
+            if result.segmentation_masks and i < len(result.segmentation_masks):
+                mask = result.segmentation_masks[i].numpy_view().reshape(h, w).copy()
+            people.append(PoseResult(pts, vis, wrl, (w, h), mask))
         people.sort(key=lambda p: p.area(), reverse=True)
         return people
+
+    def close(self) -> None:
+        self._landmarker.close()

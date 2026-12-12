@@ -1,1 +1,268 @@
-{"garments": []}
+{
+  "garments": [
+    {
+      "id": "user_3012564a",
+      "name": "My top",
+      "category": "top",
+      "image": "user_3012564a.png",
+      "anchors": {
+        "neck_center": [
+          256.0,
+          95.0
+        ],
+        "left_shoulder": [
+          130.0,
+          110.0
+        ],
+        "right_shoulder": [
+          382.0,
+          110.0
+        ],
+        "left_sleeve_end": [
+          40.0,
+          260.0
+        ],
+        "right_sleeve_end": [
+          472.0,
+          260.0
+        ],
+        "left_mid_side": [
+          140.0,
+          350.0
+        ],
+        "right_mid_side": [
+          372.0,
+          350.0
+        ],
+        "left_hem": [
+          140.0,
+          560.0
+        ],
+        "right_hem": [
+          372.0,
+          560.0
+        ]
+      }
+    },
+    {
+      "id": "user_c9ac2355",
+      "name": "My top",
+      "category": "top",
+      "image": "user_c9ac2355.png",
+      "anchors": {
+        "neck_center": [
+          256.0,
+          95.0
+        ],
+        "left_shoulder": [
+          130.0,
+          110.0
+        ],
+        "right_shoulder": [
+          382.0,
+          110.0
+        ],
+        "left_sleeve_end": [
+          40.0,
+          260.0
+        ],
+        "right_sleeve_end": [
+          472.0,
+          260.0
+        ],
+        "left_mid_side": [
+          140.0,
+          350.0
+        ],
+        "right_mid_side": [
+          372.0,
+          350.0
+        ],
+        "left_hem": [
+          140.0,
+          560.0
+        ],
+        "right_hem": [
+          372.0,
+          560.0
+        ]
+      }
+    },
+    {
+      "id": "user_78b59329",
+      "name": "My top",
+      "category": "top",
+      "image": "user_78b59329.png",
+      "anchors": {
+        "neck_center": [
+          256.0,
+          95.0
+        ],
+        "left_shoulder": [
+          130.0,
+          110.0
+        ],
+        "right_shoulder": [
+          382.0,
+          110.0
+        ],
+        "left_sleeve_end": [
+          40.0,
+          260.0
+        ],
+        "right_sleeve_end": [
+          472.0,
+          260.0
+        ],
+        "left_mid_side": [
+          140.0,
+          350.0
+        ],
+        "right_mid_side": [
+          372.0,
+          350.0
+        ],
+        "left_hem": [
+          140.0,
+          560.0
+        ],
+        "right_hem": [
+          372.0,
+          560.0
+        ]
+      }
+    },
+    {
+      "id": "user_caefab50",
+      "name": "My top",
+      "category": "top",
+      "image": "user_caefab50.png",
+      "anchors": {
+        "neck_center": [
+          256.0,
+          95.0
+        ],
+        "left_shoulder": [
+          130.0,
+          110.0
+        ],
+        "right_shoulder": [
+          382.0,
+          110.0
+        ],
+        "left_sleeve_end": [
+          40.0,
+          260.0
+        ],
+        "right_sleeve_end": [
+          472.0,
+          260.0
+        ],
+        "left_mid_side": [
+          140.0,
+          350.0
+        ],
+        "right_mid_side": [
+          372.0,
+          350.0
+        ],
+        "left_hem": [
+          140.0,
+          560.0
+        ],
+        "right_hem": [
+          372.0,
+          560.0
+        ]
+      }
+    },
+    {
+      "id": "user_1587bab5",
+      "name": "My top",
+      "category": "top",
+      "image": "user_1587bab5.png",
+      "anchors": {
+        "neck_center": [
+          256.0,
+          95.0
+        ],
+        "left_shoulder": [
+          130.0,
+          110.0
+        ],
+        "right_shoulder": [
+          382.0,
+          110.0
+        ],
+        "left_sleeve_end": [
+          40.0,
+          260.0
+        ],
+        "right_sleeve_end": [
+          472.0,
+          260.0
+        ],
+        "left_mid_side": [
+          140.0,
+          350.0
+        ],
+        "right_mid_side": [
+          372.0,
+          350.0
+        ],
+        "left_hem": [
+          140.0,
+          560.0
+        ],
+        "right_hem": [
+          372.0,
+          560.0
+        ]
+      }
+    },
+    {
+      "id": "user_b8bf850a",
+      "name": "My top",
+      "category": "top",
+      "image": "user_b8bf850a.png",
+      "anchors": {
+        "neck_center": [
+          256.0,
+          95.0
+        ],
+        "left_shoulder": [
+          130.0,
+          110.0
+        ],
+        "right_shoulder": [
+          382.0,
+          110.0
+        ],
+        "left_sleeve_end": [
+          40.0,
+          260.0
+        ],
+        "right_sleeve_end": [
+          472.0,
+          260.0
+        ],
+        "left_mid_side": [
+          140.0,
+          350.0
+        ],
+        "right_mid_side": [
+          372.0,
+          350.0
+        ],
+        "left_hem": [
+          140.0,
+          560.0
+        ],
+        "right_hem": [
+          372.0,
+          560.0
+        ]
+      }
+    }
+  ]
+}

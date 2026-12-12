@@ -22,7 +22,8 @@ class BackendClient {
 
   Future<bool> health() async {
     try {
-      final r = await http.get(_uri('/health')).timeout(const Duration(seconds: 2));
+      final r =
+          await http.get(_uri('/health')).timeout(const Duration(seconds: 2));
       return r.statusCode == 200;
     } catch (_) {
       return false;
@@ -32,8 +33,11 @@ class BackendClient {
   /// Returns the status payload ({pose_model: bool, ...}) or null if offline.
   Future<Map<String, dynamic>?> status() async {
     try {
-      final r = await http.get(_uri('/health')).timeout(const Duration(seconds: 2));
-      return r.statusCode == 200 ? jsonDecode(r.body) as Map<String, dynamic> : null;
+      final r =
+          await http.get(_uri('/health')).timeout(const Duration(seconds: 2));
+      return r.statusCode == 200
+          ? jsonDecode(r.body) as Map<String, dynamic>
+          : null;
     } catch (_) {
       return null;
     }
@@ -41,17 +45,12 @@ class BackendClient {
 
   Future<List<Garment>> fetchGarments() async {
     final r = await http.get(_uri('/garments'));
-    if (r.statusCode != 200) throw BackendException('Failed to load garments (${r.statusCode})');
-    final list = (jsonDecode(r.body)['garments'] as List).cast<Map<String, dynamic>>();
+    if (r.statusCode != 200) {
+      throw BackendException('Failed to load garments (${r.statusCode})');
+    }
+    final list =
+        (jsonDecode(r.body)['garments'] as List).cast<Map<String, dynamic>>();
     return list.map(Garment.fromJson).toList();
-  }
-
-  Future<void> selectGarments({String? topId, String? bottomId}) async {
-    await http.post(
-      _uri('/session/select'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'top_id': topId, 'bottom_id': bottomId}),
-    );
   }
 
   /// Uploads a photo; the backend extracts the garment and adds it to the wardrobe.
@@ -60,11 +59,14 @@ class BackendClient {
     required String filename,
     required String category,
     String name = '',
+    String source = 'person',
   }) async {
     final req = http.MultipartRequest('POST', _uri('/garments/extract'))
       ..fields['category'] = category
       ..fields['name'] = name
-      ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+      ..fields['source'] = source
+      ..files
+          .add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
     final streamed = await req.send().timeout(const Duration(seconds: 90));
     final body = await streamed.stream.bytesToString();
     if (streamed.statusCode != 200) {
@@ -78,10 +80,15 @@ class BackendClient {
   }
 
   Future<void> deleteGarment(String id) async {
-    await http.delete(_uri('/garments/$id'));
+    final response = await http.delete(_uri('/garments/$id'));
+    if (response.statusCode != 200) {
+      throw BackendException(
+          'Could not delete the garment (${response.statusCode}).');
+    }
   }
 
-  TryOnSocket openTryOnSocket() => TryOnSocket(IOWebSocketChannel.connect(AppConfig.wsUrl));
+  TryOnSocket openTryOnSocket() =>
+      TryOnSocket(IOWebSocketChannel.connect(AppConfig.wsUrl));
 }
 
 /// Sends JPEG frames, receives processed JPEG frames.
@@ -96,6 +103,14 @@ class TryOnSocket {
   Future<void> get ready => _channel.ready;
 
   void sendFrame(Uint8List jpeg) => _channel.sink.add(jpeg);
+
+  void setOptions({String? topId, String? bottomId, required bool wireframe}) {
+    _channel.sink.add(jsonEncode({
+      'top_id': topId,
+      'bottom_id': bottomId,
+      'wireframe': wireframe,
+    }));
+  }
 
   Future<void> close() => _channel.sink.close();
 }

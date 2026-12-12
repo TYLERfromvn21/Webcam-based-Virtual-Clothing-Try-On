@@ -1,9 +1,8 @@
 """Semantic (person vs background) segmentation.
 
 Source: Szeliski Book, Section 6.4 "Semantic segmentation" (fully convolutional networks).
-The soft person mask is used to (1) stop garments spilling onto the background and
-(2) estimate scene colour statistics. If the model file is missing the segmenter degrades
-to "everyone is foreground" so the app still runs.
+Used as a fallback when photo extraction does not receive a per-pose person mask.
+When the model file is missing, the mask leaves all pixels eligible for GrabCut.
 """
 from __future__ import annotations
 
@@ -44,4 +43,5 @@ class PersonSegmenter:
         # Selfie segmenter: if two masks are returned index 1 is "person", else the single
         # mask is "person". If your output looks inverted, swap this index (see README).
         mask = masks[1] if len(masks) > 1 else masks[0]
-        return np.clip(np.asarray(mask.numpy_view(), dtype=np.float32), 0.0, 1.0)
+        view = np.asarray(mask.numpy_view(), dtype=np.float32).reshape(h, w)
+        return np.clip(view, 0.0, 1.0)

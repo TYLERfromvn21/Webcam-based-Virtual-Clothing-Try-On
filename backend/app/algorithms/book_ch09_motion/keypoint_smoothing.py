@@ -11,6 +11,24 @@ from __future__ import annotations
 import numpy as np
 
 
+def adaptive_ema(
+    previous: dict[str, np.ndarray], current: dict[str, np.ndarray],
+    dt: float, motion_scale: float,
+) -> dict[str, np.ndarray]:
+    """Smooth small changes while following large movements with less delay."""
+    result = {}
+    for name, measurement in current.items():
+        old = previous.get(name)
+        if old is None or not np.isfinite(old).all():
+            result[name] = measurement
+            continue
+        movement = np.linalg.norm(measurement - old) / motion_scale
+        tau = 0.085 / (1. + 2. * movement)
+        alpha = -np.expm1(-dt / tau)
+        result[name] = old + alpha * (measurement - old)
+    return result
+
+
 class ExponentialFilter:
     def __init__(self, alpha: float = 0.5) -> None:
         self.alpha = alpha

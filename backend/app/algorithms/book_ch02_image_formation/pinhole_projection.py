@@ -1,8 +1,8 @@
 """Pinhole camera projection (3D -> 2D).
 
-Source: Szeliski Book, Section 2.1.5 "3D to 2D projections" and 2.1.4 camera intrinsics.
+Source: Szeliski Book, Section 2.1.4 "3D to 2D projections".
     x_cam = R X + t,   u = fx * x/z + cx,   v = fy * y/z + cy
-Used in phase 3 to render a parametric 3D garment mesh (cylinders around torso/legs).
+Used to project the fitted garment and body surfaces.
 """
 from __future__ import annotations
 
@@ -27,6 +27,12 @@ def project_points(
     cam = points_3d @ r.T + t
     uvw = cam @ k.T
     return uvw[:, :2] / uvw[:, 2:3]
+
+
+def camera_rays(pixels: np.ndarray, k: np.ndarray) -> np.ndarray:
+    """Back-project image points to camera rays with unit z."""
+    homogeneous = np.column_stack((pixels, np.ones(len(pixels))))
+    return np.linalg.solve(k, homogeneous.T).T
 
 
 def rotation_y(angle: float) -> np.ndarray:

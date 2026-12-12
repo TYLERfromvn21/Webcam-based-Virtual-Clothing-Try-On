@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
@@ -26,7 +24,10 @@ Uint8List _encodeJpeg(_EncodeRequest r) {
     numChannels: 4,
     order: r.bgra ? img.ChannelOrder.bgra : img.ChannelOrder.rgba,
   );
-  final scaled = r.width > r.targetWidth ? img.copyResize(src, width: r.targetWidth) : src;
+  final scaled = r.width > r.targetWidth
+      ? img.copyResize(src,
+          width: r.targetWidth, interpolation: img.Interpolation.average)
+      : src;
   return Uint8List.fromList(img.encodeJpg(scaled, quality: r.quality));
 }
 
@@ -35,10 +36,16 @@ class FrameEncoder {
   static Future<Uint8List> encode(CameraImage image,
       {required int targetWidth, required int quality}) {
     final group = image.format.group;
-    if (group != ImageFormatGroup.bgra8888 && image.planes.length != 1) {
+    if (image.planes.length != 1 ||
+        (group != ImageFormatGroup.bgra8888 &&
+            group != ImageFormatGroup.unknown)) {
       throw UnsupportedError('Unsupported camera format: $group');
     }
     final plane = image.planes.first;
+    if (plane.bytesPerRow < image.width * 4 ||
+        plane.bytes.length < plane.bytesPerRow * image.height) {
+      throw UnsupportedError('Expected a packed 32-bit camera image.');
+    }
     final request = _EncodeRequest(
       Uint8List.fromList(plane.bytes), // own buffer so .buffer has no offset
       image.width,

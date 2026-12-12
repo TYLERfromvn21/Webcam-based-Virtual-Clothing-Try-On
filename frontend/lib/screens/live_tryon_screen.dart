@@ -17,11 +17,21 @@ class LiveTryOnScreen extends StatefulWidget {
 }
 
 class _LiveTryOnScreenState extends State<LiveTryOnScreen> {
+  late final TryOnController _controller;
+
   @override
   void initState() {
     super.initState();
-    // Triggers the OS camera permission prompt on first use.
-    WidgetsBinding.instance.addPostFrameCallback((_) => context.read<TryOnController>().start());
+    _controller = context.read<TryOnController>();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _controller.start();
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.stop();
+    super.dispose();
   }
 
   @override
@@ -29,7 +39,7 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen> {
     final c = context.watch<TryOnController>();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Try-On'),
+        title: const Text('3D Try-On'),
         actions: [
           Center(
             child: Padding(
@@ -38,17 +48,29 @@ class _LiveTryOnScreenState extends State<LiveTryOnScreen> {
             ),
           ),
           IconButton(
+            tooltip: 'Show 3D mesh',
+            isSelected: c.wireframe,
+            icon: const Icon(Icons.grid_off),
+            selectedIcon: const Icon(Icons.grid_on),
+            onPressed: c.toggleWireframe,
+          ),
+          IconButton(
             tooltip: 'Mirror view',
-            icon: Icon(Icons.flip, color: c.mirrorOutput ? Theme.of(context).colorScheme.primary : null),
+            icon: Icon(Icons.flip,
+                color: c.mirrorOutput
+                    ? Theme.of(context).colorScheme.primary
+                    : null),
             onPressed: c.toggleMirror,
           ),
           IconButton(
             tooltip: 'Add clothes from a photo',
             icon: const Icon(Icons.add_photo_alternate_outlined),
             onPressed: () async {
-              await Navigator.of(context)
-                  .push(MaterialPageRoute(builder: (_) => const UploadGarmentScreen()));
-              if (context.mounted) context.read<TryOnController>().refreshGarments();
+              await Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => const UploadGarmentScreen()));
+              if (context.mounted) {
+                context.read<TryOnController>().refreshGarments();
+              }
             },
           ),
         ],
@@ -75,16 +97,22 @@ class _CameraArea extends StatelessWidget {
       return const Center(child: CircularProgressIndicator());
     }
     if (!access.isGranted) {
-      return CameraPermissionPrompt(result: access, onRetry: controller.openCamera);
+      return CameraPermissionPrompt(
+          result: access, onRetry: controller.openCamera);
     }
     Widget view;
     if (controller.latestFrame != null) {
-      view = Image.memory(controller.latestFrame!, gaplessPlayback: true, fit: BoxFit.contain);
+      view = Image.memory(controller.latestFrame!,
+          gaplessPlayback: true, fit: BoxFit.contain);
     } else {
-      view = CameraPreview(controller.camera!); // shown until the first processed frame arrives
+      view = CameraPreview(
+          controller.camera!); // shown until the first processed frame arrives
     }
     if (controller.mirrorOutput) {
-      view = Transform(alignment: Alignment.center, transform: Matrix4.rotationY(math.pi), child: view);
+      view = Transform(
+          alignment: Alignment.center,
+          transform: Matrix4.rotationY(math.pi),
+          child: view);
     }
     return Stack(
       fit: StackFit.expand,
@@ -99,7 +127,16 @@ class _CameraArea extends StatelessWidget {
               color: Theme.of(context).colorScheme.errorContainer,
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: Text(controller.error!),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(controller.error!)),
+                    const SizedBox(width: 12),
+                    TextButton(
+                      onPressed: controller.openCamera,
+                      child: const Text('Reconnect'),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -111,8 +148,23 @@ class _CameraArea extends StatelessWidget {
             child: Card(
               child: Padding(
                 padding: EdgeInsets.all(12),
-                child: Text('Pose model missing. Run: python scripts/download_models.py'),
+                child: Text(
+                    'Pose model missing. Run: python scripts/download_models.py'),
               ),
+            ),
+          ),
+        if (controller.backendOnline &&
+            controller.poseModelReady &&
+            controller.error == null)
+          Positioned(
+            left: 12,
+            bottom: 12,
+            child: Chip(
+              label: Text(controller.bottomId != null
+                  ? 'Step back until your ankles are visible'
+                  : controller.topId != null
+                      ? 'Keep your shoulders and waist in view'
+                      : 'Select an item from the wardrobe'),
             ),
           ),
       ],

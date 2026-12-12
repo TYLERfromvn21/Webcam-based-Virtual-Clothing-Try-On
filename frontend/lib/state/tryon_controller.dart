@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
@@ -11,7 +10,6 @@ import '../models/garment.dart';
 import '../services/backend_client.dart';
 import '../services/frame_encoder.dart';
 
-/// Owns the camera, the WebSocket stream and the wardrobe state.
 class TryOnController extends ChangeNotifier {
   final BackendClient backend = BackendClient();
 
@@ -23,123 +21,205 @@ class TryOnController extends ChangeNotifier {
   double fps = 0;
   bool backendOnline = false;
   bool poseModelReady = true;
+  bool wireframe = false;
   String? error;
 
-  /// Windows does not mirror the webcam natively; macOS/Linux already do (camera_desktop docs).
   bool mirrorOutput = Platform.isWindows;
 
   TryOnSocket? _socket;
   StreamSubscription<Uint8List>? _socketSub;
+  Timer? _responseTimer;
   bool _inFlight = false;
-  DateTime _lastSent = DateTime.fromMillisecondsSinceEpoch(0);
-  DateTime _fpsWindowStart = DateTime.now();
+  final _clock = Stopwatch()..start();
+  int _lastSentMs = -1000;
+  int _fpsWindowStart = 0;
   int _fpsCount = 0;
   bool _disposed = false;
+  int _generation = 0;
+  Future<void> _cameraWork = Future.value();
 
   CameraController? get camera => access?.controller;
 
-  Future<void> start() async {
-    error = null;
-    final status = await backend.status();
-    backendOnline = status != null;
-    poseModelReady = (status?['pose_model'] as bool?) ?? false;
-    notifyListeners();
-    if (backendOnline) {
-      await refreshGarments();
-    } else {
-      error = 'Backend is offline. Start it with: cd backend && python run.py';
-    }
-    await openCamera();
-  }
+  bool _active(int generation) => !_disposed && generation == _generation;
+
+  Future<void> start() => openCamera();
 
   Future<void> refreshGarments() async {
     try {
-      garments = await backend.fetchGarments();
+      final updated = await backend.fetchGarments();
+      if (!_disposed) garments = updated;
     } catch (e) {
-      error = e.toString();
+      if (!_disposed) error = e.toString();
     }
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
-  /// Opens the webcam (shows the OS permission prompt) and starts streaming.
-  Future<void> openCamera() async {
-    await _stopStreaming();
-    access = await CameraAccessService.open();
-    notifyListeners();
-    if (access!.isGranted && backendOnline) {
-      await _startStreaming();
-    }
+  Future<void> openCamera() {
+    final generation = ++_generation;
+    _cameraWork = _cameraWork.then((_) async {
+      await _stopStreaming();
+      if (!_active(generation)) return;
+      error = null;
+      notifyListeners();
+
+      final status = await backend.status();
+      if (!_active(generation)) return;
+      backendOnline = status != null;
+      poseModelReady = status?['pose_model'] == true;
+      if (backendOnline) {
+        unawaited(refreshGarments());
+      } else {
+        error =
+            'Backend is offline. Start it from the backend folder with python run.py.';
+      }
+      final opened = await CameraAccessService.open();
+      if (!_active(generation)) {
+        await opened.controller?.dispose();
+        return;
+      }
+      access = opened;
+      notifyListeners();
+      if (opened.isGranted && backendOnline) {
+        await _startStreaming(generation);
+      }
+    });
+    return _cameraWork;
   }
 
-  Future<void> _startStreaming() async {
+  void stop() {
+    ++_generation;
+    _cameraWork = _cameraWork.then((_) => _stopStreaming());
+  }
+
+  Future<void> _startStreaming(int generation) async {
+    final socket = backend.openTryOnSocket();
+    _socket = socket;
     try {
-      _socket = backend.openTryOnSocket();
-      await _socket!.ready;
-      _socketSub = _socket!.frames.listen(_onProcessedFrame, onError: (_) {
-        error = 'Lost connection to the backend.';
-        notifyListeners();
-      });
+      await socket.ready.timeout(AppConfig.responseTimeout);
+      if (!_active(generation)) return;
+      _sendOptions();
+      _socketSub = socket.frames.listen(
+        _onProcessedFrame,
+        onError: (Object _) =>
+            _connectionFailed(socket, 'Lost connection to the backend.'),
+        onDone: () =>
+            _connectionFailed(socket, 'The backend closed the camera stream.'),
+      );
       await camera!.startImageStream(_onCameraImage);
     } catch (e) {
-      error = 'Could not start streaming: $e';
-      notifyListeners();
+      if (_active(generation)) {
+        _connectionFailed(socket, 'Could not start streaming: $e');
+      }
     }
   }
 
   Future<void> _stopStreaming() async {
-    try {
-      if (camera?.value.isStreamingImages ?? false) {
-        await camera!.stopImageStream();
-      }
-    } catch (_) {}
-    await _socketSub?.cancel();
-    await _socket?.close();
-    _socketSub = null;
+    final oldCamera = camera;
+    final oldSocket = _socket;
+    final oldSubscription = _socketSub;
     _socket = null;
+    _socketSub = null;
+    _responseTimer?.cancel();
     _inFlight = false;
-    await camera?.dispose();
+    latestFrame = null;
     access = null;
+    fps = 0;
+    _fpsCount = 0;
+    _fpsWindowStart = _clock.elapsedMilliseconds;
+    await oldSubscription?.cancel();
+    if (oldSocket != null) unawaited(_closeSocket(oldSocket));
+    try {
+      if (oldCamera?.value.isStreamingImages ?? false) {
+        await oldCamera!.stopImageStream();
+      }
+    } catch (_) {
+      // The device may have disconnected while streaming.
+    }
+    try {
+      await oldCamera?.dispose();
+    } catch (_) {
+      // The platform may have already released a disconnected device.
+    }
   }
 
-  void _onCameraImage(CameraImage image) {
-    final now = DateTime.now();
-    if (_inFlight && now.difference(_lastSent) > AppConfig.responseTimeout) {
-      _inFlight = false; // backend stalled: recover
+  Future<void> _closeSocket(TryOnSocket socket) async {
+    try {
+      await socket.close();
+    } catch (_) {
+      // The transport may already be closed.
     }
-    if (_inFlight) return;
-    if (now.difference(_lastSent).inMilliseconds < 1000 ~/ AppConfig.targetFps) return;
+  }
+
+  void _connectionFailed(TryOnSocket socket, String message) {
+    if (!identical(_socket, socket) || _disposed) return;
+    _socket = null;
+    _responseTimer?.cancel();
+    _inFlight = false;
+    latestFrame = null;
+    fps = 0;
+    error = message;
+    unawaited(_closeSocket(socket));
+    notifyListeners();
+  }
+
+  Future<void> _onCameraImage(CameraImage image) async {
+    final socket = _socket;
+    final now = _clock.elapsedMilliseconds;
+    if (socket == null || _inFlight || _disposed) return;
+    if (now - _lastSentMs < 1000 ~/ AppConfig.targetFps) return;
     _inFlight = true;
-    _lastSent = now;
-    FrameEncoder.encode(image,
-            targetWidth: AppConfig.sendWidth, quality: AppConfig.jpegQuality)
-        .then((jpeg) => _socket?.sendFrame(jpeg))
-        .catchError((Object e) {
-      _inFlight = false;
-    });
+    _lastSentMs = now;
+    try {
+      final jpeg = await FrameEncoder.encode(
+        image,
+        targetWidth: AppConfig.sendWidth,
+        quality: AppConfig.jpegQuality,
+      );
+      if (!identical(_socket, socket) || _disposed) return;
+      socket.sendFrame(jpeg);
+      _responseTimer = Timer(AppConfig.responseTimeout, () {
+        _connectionFailed(
+            socket, 'The backend stopped returning camera frames.');
+      });
+    } catch (e) {
+      _connectionFailed(socket, 'Could not send a camera frame: $e');
+    }
   }
 
   void _onProcessedFrame(Uint8List jpeg) {
-    if (_disposed) return;
+    if (_disposed || _socket == null) return;
+    _responseTimer?.cancel();
     latestFrame = jpeg;
     _inFlight = false;
     _fpsCount++;
-    final elapsed = DateTime.now().difference(_fpsWindowStart).inMilliseconds;
+    final now = _clock.elapsedMilliseconds;
+    final elapsed = now - _fpsWindowStart;
     if (elapsed >= 1000) {
       fps = _fpsCount * 1000 / elapsed;
       _fpsCount = 0;
-      _fpsWindowStart = DateTime.now();
+      _fpsWindowStart = now;
     }
     notifyListeners();
   }
 
-  Future<void> selectGarment(Garment? garment, String category) async {
+  void _sendOptions() {
+    _socket?.setOptions(topId: topId, bottomId: bottomId, wireframe: wireframe);
+  }
+
+  void selectGarment(Garment? garment, String category) {
     if (category == 'top') {
       topId = garment?.id;
     } else {
       bottomId = garment?.id;
     }
+    _sendOptions();
     notifyListeners();
-    await backend.selectGarments(topId: topId, bottomId: bottomId);
+  }
+
+  void toggleWireframe() {
+    wireframe = !wireframe;
+    _sendOptions();
+    notifyListeners();
   }
 
   void toggleMirror() {
@@ -148,17 +228,24 @@ class TryOnController extends ChangeNotifier {
   }
 
   Future<void> deleteGarment(Garment g) async {
-    await backend.deleteGarment(g.id);
-    if (topId == g.id) topId = null;
-    if (bottomId == g.id) bottomId = null;
-    await backend.selectGarments(topId: topId, bottomId: bottomId);
-    await refreshGarments();
+    try {
+      await backend.deleteGarment(g.id);
+      if (_disposed) return;
+      if (topId == g.id) topId = null;
+      if (bottomId == g.id) bottomId = null;
+      _sendOptions();
+      await refreshGarments();
+    } catch (e) {
+      if (_disposed) return;
+      error = e.toString();
+      notifyListeners();
+    }
   }
 
   @override
   void dispose() {
     _disposed = true;
-    _stopStreaming();
+    stop();
     super.dispose();
   }
 }

@@ -1,51 +1,26 @@
-"""Real-time try-on pipeline: BGR frame in -> BGR frame with garments out.
-
-Stages (with the source of each technique):
- 1. Anti-aliased resize                      Slide Chap02 (aliasing)
- 2. Pose keypoints (+ LK fallback)           Book 6.3, Book 9.3
- 3. Keypoint smoothing (Kalman / EMA)        Book 9
- 4. Person segmentation                      Book 6.4
- 5. Garment fitting: TPS warp + 2.5D shading Book 2.1, 2.2, 3.6, 4.1
- 6. Illumination matching (Reinhard)         Slide Chap02
- 7. Soft alpha + compositing                 Book 10.4 (optionally Laplacian blend, 3.5.5)
- 8. Forearm occlusion                        Book 10.4 / 6.4
-"""
+﻿"""Real-time webcam frame -> camera-space garment mesh -> composited frame."""
 from __future__ import annotations
 
-import time
 import logging
+import time
 
 import cv2
 import numpy as np
 
-from ..algorithms.book_ch03_image_processing.laplacian_pyramid_blending import laplacian_blend
-from ..algorithms.book_ch03_image_processing.morphological_operations import dilate
-from ..algorithms.book_ch06_recognition.person_segmentation import PersonSegmenter
-from ..algorithms.book_ch06_recognition.pose_estimation import (
-    POSE_CONNECTIONS, PoseEstimator, PoseResult,
-)
-from ..algorithms.book_ch09_motion.keypoint_smoothing import KeypointSmoother
-from ..algorithms.book_ch09_motion.lucas_kanade_tracker import KeypointFlowTracker
-from ..algorithms.book_ch10_computational_photography.alpha_matting_compositing import (
-    composite_over, feather_alpha)
-from ..algorithms.slide01_image_formation.thin_lens_field_of_view import (
-    estimate_distance_from_width, focal_length_in_pixels)
+from ..algorithms.book_ch06_recognition.pose_estimation import POSE_CONNECTIONS, PoseEstimator, PoseResult
+from ..algorithms.book_ch09_motion.keypoint_smoothing import adaptive_ema
 from ..algorithms.slide02_point_processing_filtering.antialiased_downsampling import resize_to_width
-from ..algorithms.slide02_point_processing_filtering.reinhard_color_transfer import reinhard_transfer
-from ..config import POSE_MODEL_PATH, SEGMENTER_MODEL_PATH, SETTINGS
+from ..config import POSE_MODEL_PATH, SETTINGS
 from ..evaluation.fps_meter import FpsMeter, StageTimer
-from ..garment.anchor_geometry import top_anchor_points, torso_polygon
-from ..garment.bottom_garment_fitter import BottomGarmentFitter
-from ..garment.garment_catalog import Garment, GarmentCatalog
-from ..garment.occlusion_handler import forearm_mask
-from ..garment.top_garment_fitter import TopGarmentFitter
+from ..garment.garment_catalog import GarmentCatalog
+from ..garment.garment_renderer import GarmentRenderer
 
 log = logging.getLogger("tryon.performance")
 log.setLevel(logging.INFO)
 if not log.handlers:
-    _handler = logging.StreamHandler()
-    _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s: %(message)s"))
-    log.addHandler(_handler)
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s: %(message)s"))
+    log.addHandler(handler)
 log.propagate = False
 
 # Performance switches ------------------------------------------------------------------
@@ -58,19 +33,13 @@ FAST_REINHARD = True
 
 
 class RealtimeTryOnPipeline:
+    """State for a single camera stream."""
+
     def __init__(self, catalog: GarmentCatalog) -> None:
         self.catalog = catalog
-        self.top_id: str | None = None
-        self.bottom_id: str | None = None
-        self.pose_model_ready = POSE_MODEL_PATH.exists()
-        log.info("Pose model selected: %s", POSE_MODEL_PATH.name if self.pose_model_ready else "missing")
-        self._pose = PoseEstimator(POSE_MODEL_PATH, "video") if self.pose_model_ready else None
-        self._segmenter = PersonSegmenter(SEGMENTER_MODEL_PATH)
-        self._smoother = KeypointSmoother(SETTINGS.smoothing_method)
-        self._tracker = KeypointFlowTracker()
-        self._top_fitter = TopGarmentFitter()
-        self._bottom_fitter = BottomGarmentFitter()
-        self._prev_gray: np.ndarray | None = None
+        self._pose = (PoseEstimator(POSE_MODEL_PATH, "video", segmentation=True)
+                      if POSE_MODEL_PATH.exists() else None)
+        self._renderer = GarmentRenderer()
         self._last_pose: PoseResult | None = None
         self._last_time = time.perf_counter()
         self._person: np.ndarray | None = None  # last person mask, reused between segmentations
@@ -78,57 +47,26 @@ class RealtimeTryOnPipeline:
         self.timer = StageTimer()
         self._timed_frames = 0
 
-    def select(self, top_id: str | None, bottom_id: str | None) -> None:
-        self.top_id, self.bottom_id = top_id, bottom_id
-
-    # ------------------------------------------------------------------ pose
-    def _estimate_pose(self, frame: np.ndarray, gray: np.ndarray) -> PoseResult | None:
-        pose = None
+    def close(self) -> None:
         if self._pose is not None:
-            people = self._pose.detect(frame)
-            pose = people[0] if people else None
-        now = time.perf_counter()
-        dt, self._last_time = max(now - self._last_time, 1e-3), now
-        if pose is None and self._last_pose is not None and self._prev_gray is not None:
-            # Fallback: Lucas-Kanade tracks the previous keypoints (Book 9.3).
-            names = list(self._last_pose.points)
-            new_pts, ok = self._tracker.track(
-                self._prev_gray, gray, np.array([self._last_pose.points[n] for n in names]))
-            if ok.mean() > 0.7:
-                pose = PoseResult(
-                    {n: p for n, p in zip(names, new_pts)}, self._last_pose.visibility,
-                    self._last_pose.world, self._last_pose.image_size)
-        elif pose is not None and self._last_pose is not None and self._prev_gray is not None:
-            # Recover only weak torso anchors from optical flow. Fresh, confident landmarks
-            # remain authoritative, so body-size changes are still driven by the pose model.
-            torso_names = ("left_shoulder", "right_shoulder", "left_hip", "right_hip")
-            weak_names = [n for n in torso_names if pose.visibility.get(n, 0.0) < 0.45]
-            if weak_names:
-                names = list(self._last_pose.points)
-                tracked, ok = self._tracker.track(
-                    self._prev_gray, gray,
-                    np.array([self._last_pose.points[n] for n in names]),
-                )
-                indices = {name: i for i, name in enumerate(names)}
-                h, w = gray.shape
-                for name in weak_names:
-                    i = indices[name]
-                    x, y = tracked[i]
-                    if ok[i] and 0 <= x < w and 0 <= y < h:
-                        pose.points[name] = tracked[i].astype(np.float64)
-                        pose.visibility[name] = max(pose.visibility.get(name, 0.0), 0.35)
-        if pose is None:
-            self._smoother.reset()
-            self._last_pose = None
-            return None
-        pose.points = self._smoother.update(pose.points, dt)
+            self._pose.close()
+
+    def _estimate_pose(self, frame: np.ndarray) -> PoseResult | None:
+        people = self._pose.detect(frame) if self._pose is not None else []
+        now = time.monotonic()
+        elapsed, self._last_time = now - self._last_time, now
+        pose = people[0] if people else None
+        last = self._last_pose
         self._last_pose = pose
+        if pose is not None and last is not None and elapsed < 0.35 and pose.image_size == last.image_size:
+            scale = max(7., 0.018 * frame.shape[1])
+            pose.points = adaptive_ema(last.points, pose.points, max(elapsed, 0.01), scale)
+            pose.world = adaptive_ema(last.world, pose.world, max(elapsed, 0.01), 0.036)
         return pose
 
-    # --------------------------------------------------------------- process
-    def process(self, frame_bgr: np.ndarray) -> np.ndarray:
-        self._timed_frames += 1
-        with self.timer.measure("resize"):
+    def process(self, frame_bgr: np.ndarray, top_id: str | None = None,
+                bottom_id: str | None = None, *, wireframe: bool = False) -> np.ndarray:
+        with self._timer.measure("resize"):
             frame = resize_to_width(frame_bgr, SETTINGS.process_width)
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         with self.timer.measure("pose"):
@@ -235,14 +173,11 @@ class RealtimeTryOnPipeline:
         if not SETTINGS.debug_overlay and not SETTINGS.show_pose_landmarks and pose is not None:
             return
         if SETTINGS.debug_overlay:
+            out = out.copy()
             text = f"{fps:.1f} fps"
             if pose is None:
-                text += " | no person detected" if self.pose_model_ready else " | pose model missing"
-            else:
-                sw = abs(pose.points["left_shoulder"][0] - pose.points["right_shoulder"][0])
-                f_px = focal_length_in_pixels(img.shape[1], np.deg2rad(60))
-                text += f" | ~{estimate_distance_from_width(max(sw, 1), 0.40, f_px):.1f} m"
-            cv2.putText(img, text, (10, 24), cv2.FONT_HERSHEY_SIMPLEX,
+                text += " | searching for pose" if self._pose else " | pose model missing"
+            cv2.putText(out, text, (10, 24), cv2.FONT_HERSHEY_SIMPLEX,
                         0.6, (0, 255, 0), 2, cv2.LINE_AA)
         if pose is None or not SETTINGS.show_pose_landmarks:
             return

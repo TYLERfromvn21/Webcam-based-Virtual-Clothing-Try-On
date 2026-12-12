@@ -36,15 +36,27 @@ class CameraAccessService {
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.bgra8888,
       );
-      await controller.initialize(); // triggers the OS permission prompt
-      return CameraAccessResult(CameraAccessState.granted, controller: controller);
+      try {
+        await controller.initialize(); // triggers the OS permission prompt
+      } catch (_) {
+        try {
+          await controller.dispose();
+        } catch (_) {
+          // Initialization may have failed before the platform opened the device.
+        }
+        rethrow;
+      }
+      return CameraAccessResult(CameraAccessState.granted,
+          controller: controller);
     } on CameraException catch (e) {
       final code = e.code.toLowerCase();
       if (code.contains('restricted')) {
-        return CameraAccessResult(CameraAccessState.restricted, message: e.description);
+        return CameraAccessResult(CameraAccessState.restricted,
+            message: e.description);
       }
       if (code.contains('denied') || code.contains('access')) {
-        return CameraAccessResult(CameraAccessState.denied, message: e.description);
+        return CameraAccessResult(CameraAccessState.denied,
+            message: e.description);
       }
       return CameraAccessResult(CameraAccessState.error,
           message: '${e.code}: ${e.description}');

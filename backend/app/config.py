@@ -48,7 +48,7 @@ class Settings:
     # Draw the pose skeleton and garment fitting anchors on the output for debugging.
     show_pose_landmarks: bool = False
 
-    # Draw the FPS and estimated distance HUD.
+    # Draw the FPS and tracking HUD.
     debug_overlay: bool = False
 
 

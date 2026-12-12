@@ -14,6 +14,5 @@ class AppConfig {
 
   static const int jpegQuality = 75;
 
-  /// If the backend does not answer within this time, the next frame is sent anyway.
-  static const Duration responseTimeout = Duration(seconds: 2);
+  static const Duration responseTimeout = Duration(seconds: 4);
 }
