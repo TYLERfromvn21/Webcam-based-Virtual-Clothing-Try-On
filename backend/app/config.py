@@ -17,6 +17,8 @@ POSE_MODEL_PATH = POSE_MODEL_FULL_PATH if POSE_MODEL_FULL_PATH.exists() else POS
 # POSE_MODEL_PATH = POSE_MODEL_LITE_PATH
 SEGMENTER_MODEL_PATH = MODELS_DIR / "selfie_segmenter.tflite"
 
+CLOTHES_MODEL_PATH = MODELS_DIR / "selfie_multiclass_256x256.tflite"
+
 
 @dataclass(frozen=True)
 class Settings:

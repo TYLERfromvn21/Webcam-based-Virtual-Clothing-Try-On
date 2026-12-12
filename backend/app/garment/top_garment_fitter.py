@@ -5,12 +5,12 @@ import numpy as np
 
 from ..algorithms.book_ch06_recognition.pose_estimation import PoseResult
 from .anchor_geometry import apply_side_ratios, silhouette_side_ratios, top_anchor_points
-from .cylinder_pseudo3d import apply_cylinder_effect
+from .cylinder_pseudo3d import shade_wrapped, wrap_columns
 from .garment_catalog import Garment
 from .garment_fitter_base import GarmentFitter
-from .cylinder_pseudo3d import shade_wrapped, wrap_columns
 
 YAW_STEP = 0.05
+
 
 class TopGarmentFitter(GarmentFitter):
     category = "top"
@@ -20,8 +20,8 @@ class TopGarmentFitter(GarmentFitter):
         self.enable_silhouette = enable_silhouette
         # EMA-smoothed (left, right) ratio of person-mask half-width to pose half-width.
         self._ratios: tuple[float, float] | None = None
-        self._wrapped: dict = {}
-        self._shaded: dict = {}
+        self._wrapped: dict[str, np.ndarray] = {}
+        self._shaded: dict[tuple[str, int], np.ndarray] = {}
 
     def body_anchors(
         self, pose: PoseResult, person: np.ndarray | None = None
@@ -40,10 +40,10 @@ class TopGarmentFitter(GarmentFitter):
             return anchors
         return apply_side_ratios(anchors, self._ratios)
 
-    def prepare_texture(self, garment, pose):
+    def prepare_texture(self, garment: Garment, pose: PoseResult) -> np.ndarray:
         if not self.enable_cylinder:
             return garment.rgba
-        key = getattr(garment, "id", id(garment.rgba))
+        key = garment.id
         bucket = int(round(pose.yaw() / YAW_STEP))
         tex = self._shaded.get((key, bucket))
         if tex is None:

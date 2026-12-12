@@ -35,11 +35,12 @@ Szeliski, *Computer Vision: Algorithms and Applications*, 2nd ed. (printed secti
 | `algorithms/book_ch03_.../distance_transform.py` | Distance transform, feathering | Book 3.3.3 | soft edges |
 | `algorithms/book_ch03_.../laplacian_pyramid_blending.py` | Gaussian/Laplacian pyramids, multi-band blend | Book 3.5, 3.5.5 | high-quality blend |
 | `algorithms/book_ch03_.../inverse_warping.py` | Inverse warping, bilinear sampling | Book 3.6 | all warps |
-| `algorithms/book_ch03_.../mesh_warping.py` | Mesh / control-point warping | Book 3.6.2-3.6.3 | garment fitting |
+| `algorithms/book_ch03_.../mesh_warping.py` | Mesh / control-point warping (optional ROI) | Book 3.6.2-3.6.3 | garment fitting |
 | `algorithms/book_ch04_.../thin_plate_spline.py` | TPS scattered-data interpolation, regularisation | Book 4.1, 4.2 | garment fitting |
 | `algorithms/book_ch04_.../grabcut_mrf_segmentation.py` | MRF / graph-cut segmentation | Book 4.3, 7.5 | garment extraction |
 | `algorithms/book_ch06_.../pose_estimation.py` | CNN keypoint detection | Book 5.4, 6.3 | keypoints |
-| `algorithms/book_ch06_.../person_segmentation.py` | Semantic segmentation | Book 6.4 | person mask |
+| `algorithms/book_ch06_.../person_segmentation.py` | Semantic segmentation (person vs background) | Book 6.4 | person mask (live, extraction constraint) |
+| `algorithms/book_ch06_.../clothes_parsing.py` | Multi-class semantic segmentation (hair, skin, clothes, others) | Book 6.4 | extraction: occluders, hard background |
 | `algorithms/book_ch09_.../lucas_kanade_tracker.py` | Lucas-Kanade optical flow | Book 9.1, 9.3 | keypoint fallback |
 | `algorithms/book_ch09_.../keypoint_smoothing.py` | EMA, Kalman filter | Book 9 | jitter removal |
 | `algorithms/book_ch10_.../alpha_matting_compositing.py` | C=αF+(1-α)B, trimap, alpha refinement | Book 10.4 | compositing |
@@ -50,12 +51,14 @@ Szeliski, *Computer Vision: Algorithms and Applications*, 2nd ed. (printed secti
 | File | Role |
 |---|---|
 | `garment/canonical_layout.py` | Canvas sizes and named anchor points shared by extraction and fitting |
-| `garment/anchor_geometry.py` | Keypoints -> anchors (image-left/right ordering) |
-| `garment/cylinder_pseudo3d.py` | 2.5D cylinder wrap + shading (phase 1) |
+| `garment/anchor_geometry.py` | Keypoints -> anchors (image-left/right ordering); collar-aware extraction seed polygon; silhouette side anchors |
+| `garment/cylinder_pseudo3d.py` | 2.5D cylinder wrap (cacheable per garment) + yaw shading (phase 1) |
 | `garment/top_garment_fitter.py` / `bottom_garment_fitter.py` | Phase 1 tops / phase 3 bottoms |
 | `garment/occlusion_handler.py` | Forearm in front of torso |
 | `garment/garment_region_proposal.py` | Skin mask (YCrCb) and region polygons |
 | `garment/garment_canonicalizer.py` | Photo garment -> canonical flat garment |
 | `pipeline/realtime_tryon_pipeline.py` | Phase 1 live pipeline |
-| `pipeline/garment_extraction_pipeline.py` | Phase 2 photo-to-garment pipeline |
+| `pipeline/garment_extraction_pipeline.py` | Phase 2 photo-to-garment pipeline (`extract_mask` with switchable stages for ablation) |
 | `evaluation/*.py` | IoU, SSIM, FPS / per-stage timing for the report |
+| `../../scripts/eval_extraction.py` | Extraction ablation (A-D) with IoU and timing, writes `results.csv` for the report |
+| `../../scripts/bench_fit.py`, `bench_reinhard.py` | Benchmarks of the warp, cylinder and colour-transfer stages |

@@ -131,6 +131,26 @@ def test_warp_with_control_points_translates_image():
     assert out[40:45, 40:50].mean() > 200 and out[30:35, 30:35].mean() < 5
 
 
+def test_warp_with_control_points_roi_matches_full_warp_inside_roi():
+    img = RNG.integers(0, 256, (100, 100, 4), dtype=np.uint8)
+    src = np.array([[0, 0], [99, 0], [0, 99], [99, 99], [50, 50], [25, 70]], float)
+    dst = src.copy()
+    dst[4] += [15, -10]
+    dst[5] += [-9, 12]
+    roi = (13, 11, 87, 91)
+
+    full = warp_with_control_points(img, src, dst, (100, 100), grid_step=16, regularization=0)
+    cropped = warp_with_control_points(
+        img, src, dst, (100, 100), grid_step=16, regularization=0, roi=roi)
+    x0, y0, x1, y1 = roi
+
+    np.testing.assert_array_equal(cropped[y0:y1, x0:x1], full[y0:y1, x0:x1])
+    assert not cropped[:y0].any()
+    assert not cropped[y1:].any()
+    assert not cropped[:, :x0].any()
+    assert not cropped[:, x1:].any()
+
+
 def test_bilinear_sampler_matches_opencv():
     img = RNG.random((30, 30, 3)).astype(np.float32)
     mx = RNG.random((20, 20)).astype(np.float32) * 28

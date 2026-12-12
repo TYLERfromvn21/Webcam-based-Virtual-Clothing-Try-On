@@ -49,8 +49,7 @@ if not log.handlers:
 log.propagate = False
 
 # Performance switches ------------------------------------------------------------------
-# Run the person segmenter every N frames and reuse the last mask in between. Reads
-# SETTINGS.segment_every if you add that field to config.py, otherwise defaults to 3.
+# Run the person segmenter every N frames and reuse the last mask in between.
 SEGMENT_EVERY = max(1, int(getattr(SETTINGS, "segment_every", 3)))
 # Colour transfer on the garment's bounding box only, in float32, with the target statistics
 # taken from every 3rd pixel. Same algorithm, much less data. Set False for the original path.
@@ -158,7 +157,7 @@ class RealtimeTryOnPipeline:
             for fitter, garment in layers:
                 if garment is None:
                     continue
-                result = self._render_layer(result, frame, person_zone, fitter, garment, pose)
+                result = self._render_layer(result, frame, person, person_zone, fitter, garment, pose)
             with self.timer.measure("forearm_mask_generation"):
                 torso = torso_polygon(pose)
                 arms = forearm_mask(frame.shape[:2], pose, torso)
@@ -212,9 +211,9 @@ class RealtimeTryOnPipeline:
         out[y0:y1, x0:x1] = adapted[..., ::-1] * 255.0
         return out
 
-    def _render_layer(self, current, frame, person_zone, fitter, garment: Garment, pose) -> np.ndarray:
+    def _render_layer(self, current, frame, person, person_zone, fitter, garment: Garment, pose) -> np.ndarray:
         with self.timer.measure("garment_fit_tps_and_2_5d"):
-            layer = fitter.fit(frame.shape[:2], garment, pose)
+            layer = fitter.fit(frame.shape[:2], garment, pose, person)
         if layer is None:
             return current
         rgb = layer[..., :3]
