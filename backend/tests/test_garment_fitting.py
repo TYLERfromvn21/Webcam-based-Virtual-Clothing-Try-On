@@ -1,5 +1,7 @@
 """End-to-end check of anchor geometry + TPS fitting + compositing with a synthetic pose
 (no MediaPipe needed)."""
+from contextlib import contextmanager
+
 import numpy as np
 
 from app.algorithms.book_ch06_recognition.pose_estimation import PoseResult
@@ -13,6 +15,7 @@ from app.garment.bottom_garment_fitter import BottomGarmentFitter
 from app.garment.garment_catalog import GarmentCatalog
 from app.garment.garment_region_proposal import propose_region
 from app.garment.top_garment_fitter import TopGarmentFitter
+from app.pipeline.realtime_tryon_pipeline import RealtimeTryOnPipeline
 
 
 def fake_pose(mirrored: bool = False) -> PoseResult:
@@ -79,3 +82,30 @@ def test_top_extraction_uses_collar_seed_polygon():
     assert actual is not None and expected is not None and previous is not None
     np.testing.assert_array_equal(actual, expected)
     assert not np.array_equal(actual, previous)
+
+
+def test_realtime_pipeline_passes_raw_person_mask_to_fitter():
+    class Timer:
+        @contextmanager
+        def measure(self, _stage):
+            yield
+
+    class Fitter:
+        received_person = None
+
+        def fit(self, _shape, _garment, _pose, person=None):
+            self.received_person = person
+            return None
+
+    pipeline = RealtimeTryOnPipeline.__new__(RealtimeTryOnPipeline)
+    pipeline.timer = Timer()
+    frame = np.zeros((32, 32, 3), dtype=np.uint8)
+    current = np.zeros((32, 32, 3), dtype=np.float32)
+    person = np.full((32, 32), 0.75, dtype=np.float32)
+    person_zone = (person > 0.3).astype(np.float32)
+    fitter = Fitter()
+
+    result = pipeline._render_layer(current, frame, person, person_zone, fitter, None, fake_pose())
+
+    assert result is current
+    assert fitter.received_person is person

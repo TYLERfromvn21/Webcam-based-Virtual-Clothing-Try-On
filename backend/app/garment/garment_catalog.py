@@ -44,29 +44,21 @@ class GarmentCatalog:
         self.reload()
 
     def reload(self) -> None:
-        self._items = {
-            **self._load(BUILTIN_GARMENT_DIR, is_user=False),
-            **self._load(USER_GARMENT_DIR, is_user=True),
-        }
+        self._items.clear()
+        self._load(BUILTIN_GARMENT_DIR, is_user=False)
+        self._load(ASSETS_DIR / "tryon_sample", is_user=False)  # optional extracted demo, separate index
+        self._load(USER_GARMENT_DIR, is_user=True)
 
-    def _load(self, directory: Path, is_user: bool) -> dict[str, Garment]:
-        items = {}
+    def _load(self, directory: Path, is_user: bool) -> None:
         index = directory / "catalog.json"
         if not index.exists():
-            return items
+            return
         for entry in json.loads(index.read_text(encoding="utf-8")).get("garments", []):
             path = directory / entry["image"]
             if path.exists():
                 anchors = {k: tuple(v) for k, v in entry["anchors"].items()}
-                items[entry["id"]] = Garment(
+                self._items[entry["id"]] = Garment(
                     entry["id"], entry["name"], entry["category"], path, anchors, is_user)
-        return items
-
-    @staticmethod
-    def _save_index(index: Path, data: dict) -> None:
-        temporary = index.with_suffix(".json.tmp")
-        temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        temporary.replace(index)
 
     def all(self) -> list[Garment]:
         return list(self._items.values())
@@ -81,21 +73,14 @@ class GarmentCatalog:
         USER_GARMENT_DIR.mkdir(parents=True, exist_ok=True)
         gid = f"user_{uuid.uuid4().hex[:8]}"
         filename = f"{gid}.png"
-        path = USER_GARMENT_DIR / filename
+        cv2.imwrite(str(USER_GARMENT_DIR / filename), rgba_bgra)
         index = USER_GARMENT_DIR / "catalog.json"
         data = json.loads(index.read_text(encoding="utf-8")) if index.exists() else {"garments": []}
         data["garments"].append({"id": gid, "name": name, "category": category, "image": filename,
                                  "anchors": {k: list(v) for k, v in anchors.items()}})
-        if not cv2.imwrite(str(path), rgba_bgra):
-            raise OSError(f"Could not write garment image: {path}")
-        try:
-            self._save_index(index, data)
-        except OSError:
-            path.unlink(missing_ok=True)
-            raise
-        garment = Garment(gid, name, category, path, anchors, is_user=True, _rgba=rgba_bgra)
-        self._items = {**self._items, gid: garment}
-        return garment
+        index.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        self.reload()
+        return self._items[gid]
 
     def delete_user_garment(self, garment_id: str) -> bool:
         g = self._items.get(garment_id)
@@ -104,9 +89,7 @@ class GarmentCatalog:
         index = USER_GARMENT_DIR / "catalog.json"
         data = json.loads(index.read_text(encoding="utf-8"))
         data["garments"] = [e for e in data["garments"] if e["id"] != garment_id]
-        self._save_index(index, data)
-        items = self._items.copy()
-        del items[garment_id]
-        self._items = items
+        index.write_text(json.dumps(data, indent=2), encoding="utf-8")
         g.image_path.unlink(missing_ok=True)
+        self.reload()
         return True

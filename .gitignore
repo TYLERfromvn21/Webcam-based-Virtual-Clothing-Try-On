@@ -1,10 +1,33 @@
+# Python environment
 .venv/
 __pycache__/
 *.pyc
+
+# Pretrained models
 backend/models/*.task
 backend/models/*.tflite
+
+# User uploaded garments
 backend/assets/user_garments/*
 !backend/assets/user_garments/catalog.json
+
+# Flutter generated files
 frontend/build/
 frontend/.dart_tool/
+
+# Debug and experiment results
+# Generated experiment and debug outputs
 outputs/
+experiments/
+experiment/
+debug_extraction/
+report_data/
+report_data.zip
+
+# Compressed data
+*.zip
+*.rar
+*.7z
+
+# Local environment
+.env

@@ -1,20 +1,15 @@
 """Rectify an extracted garment into the canonical layout.
 
-Source: Szeliski Book 3.6 (inverse warping) and 4.1 (TPS). The person's pose defines source
-anchor points in the photo; the canonical template defines where those anchors must land.
-After this step the garment is a flat, front-facing RGBA image with known anchors, so it can
-be fitted onto ANY other person with the same code path as the built-in wardrobe.
+Short-sleeved shirts use a similarity transform (uniform scale, rotation and
+translation). Trousers retain the original inverse TPS mapping.
 """
 from __future__ import annotations
 
 import cv2
 import numpy as np
 
-from ..algorithms.book_ch03_image_processing.connected_components import largest_component
 from ..algorithms.book_ch03_image_processing.mesh_warping import warp_with_control_points
-from ..algorithms.book_ch04_model_fitting.grabcut_mrf_segmentation import border_background, grabcut_from_mask
 from ..algorithms.book_ch06_recognition.pose_estimation import PoseResult
-from ..algorithms.book_ch10_computational_photography.alpha_matting_compositing import refine_alpha
 from .anchor_geometry import bottom_anchor_points, top_anchor_points
 from .canonical_layout import ANCHORS, CANVAS
 
@@ -26,6 +21,8 @@ def canonicalize(
     body = top_anchor_points(pose) if category == "top" else bottom_anchor_points(pose)
     if body is None:
         raise ValueError("Required body keypoints are not visible in the photo.")
+    if category == "top":
+        return align_shirt(bgra, pose, body)
     template = ANCHORS[category]
     names = [n for n in template if n in body]
     # Forward direction: photo anchors (source) -> canonical anchors (destination).
@@ -36,38 +33,32 @@ def canonicalize(
     return canonical, {n: tuple(map(float, template[n])) for n in template}
 
 
-def canonicalize_product(image: np.ndarray, category: str) -> tuple[np.ndarray, np.ndarray]:
-    """Use a product PNG's alpha, or separate a centered garment with GrabCut."""
-    if image.shape[2] == 4 and np.any(image[..., 3] < 32):
-        alpha = image[..., 3]
-        mask = (alpha > 95).astype(np.uint8) * 255
-        bgra = image
-    else:
-        bgr = np.ascontiguousarray(image[..., :3])
-        h, w = bgr.shape[:2]
-        init = np.full((h, w), cv2.GC_PR_FGD, np.uint8)
-        background, _ = border_background(bgr)
-        init[background] = cv2.GC_PR_BGD
-        init[[0, -1], :] = cv2.GC_BGD
-        init[:, [0, -1]] = cv2.GC_BGD
-        mask = largest_component(grabcut_from_mask(bgr, init))
-        alpha = (255 * refine_alpha(mask, band_px=4, sigma=1.3)).astype(np.uint8)
-        bgra = np.dstack((bgr, alpha))
-    if np.count_nonzero(mask) < 0.02 * mask.size:
-        raise ValueError("Product mask is too small.")
-    return normalize_cutout(bgra, mask, category), mask
+def align_shirt(bgra: np.ndarray, pose: PoseResult, body: dict) -> tuple[np.ndarray, dict]:
+    """Level shoulders and scale uniformly. Do not stretch the logo twice via two TPS fits.
 
-
-def normalize_cutout(bgra: np.ndarray, mask: np.ndarray, category: str) -> np.ndarray:
-    """Place a front-view cutout in the texture canvas without nonrigid distortion."""
-    x, y, width, height = cv2.boundingRect(mask)
-    canvas_w, canvas_h = CANVAS[category]
-    # Match the canonical sample bounds for texture mapping.
-    x0, y0, x1, y1 = (27, 82, 485, 571) if category == "top" else (126, 40, 386, 741)
-    canonical = np.zeros((canvas_h, canvas_w, 4), np.uint8)
-    crop = bgra[y:y+height, x:x+width].astype(np.float32)
-    crop[..., :3] *= crop[..., 3:4] / 255.
-    scaled = cv2.resize(crop, (x1-x0, y1-y0), interpolation=cv2.INTER_LINEAR)
-    scaled[..., :3] *= 255. / np.maximum(scaled[..., 3:4], 1.)
-    canonical[y0:y1, x0:x1] = np.rint(scaled).clip(0, 255).astype(np.uint8)
-    return canonical
+    Fit the whole opaque extent, including cuffs, to the saved PNG. Store its real
+    anchors (the old catalog and built-ins are also readable by the shirt renderer).
+    """
+    left, right = sorted((pose.points["left_shoulder"], pose.points["right_shoulder"]),
+                         key=lambda point: point[0])
+    axis = right - left
+    angle = float(np.degrees(np.arctan2(axis[1], axis[0])))
+    matrix = cv2.getRotationMatrix2D((0., 0.), angle, 1.)
+    xy = cv2.findNonZero((bgra[..., 3] > 8).astype(np.uint8))
+    projected = xy.reshape(-1, 2).astype(np.float32) @ matrix[:, :2].T
+    low, high = projected.min(axis=0), projected.max(axis=0)
+    canvas = CANVAS["top"]
+    scale = float(np.min((np.array(canvas) - 20) / np.maximum(high - low, 1.)))
+    matrix[:, :2] *= scale
+    matrix[:, 2] = (np.array(canvas) - scale * (low + high)) / 2
+    out = cv2.warpAffine(bgra, matrix, canvas, flags=cv2.INTER_LINEAR)
+    out[out[..., 3] == 0] = 0
+    # The old virtual cuff points can lie outside the image. Project each
+    # landmark onto the closest solid pixel for consumers of catalog.json.
+    xy = cv2.findNonZero((out[..., 3] >= 128).astype(np.uint8)).reshape(-1, 2)
+    anchors = {}
+    for name, point in body.items():
+        delta = xy - (matrix @ np.r_[point, 1.])
+        nearest = np.argmin(np.einsum("ij,ij->i", delta, delta))
+        anchors[name] = tuple(map(float, xy[nearest]))
+    return out, anchors

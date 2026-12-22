@@ -5,15 +5,18 @@ Endpoints:
   GET    /health
   GET    /garments
   POST   /session/select       {"top_id": "...", "bottom_id": "..."}
-  POST   /garments/extract     multipart: file, category, name, source
+  POST   /garments/extract     multipart: file, category, name
   DELETE /garments/{id}
-  WS     /ws/tryon             JSON options and JPEG input, JPEG output
+  WS     /ws/tryon             client sends JPEG bytes, server replies with JPEG bytes
 """
 from __future__ import annotations
 
 import asyncio
-import json
+from contextlib import asynccontextmanager
 import logging
+from fastapi import Request
+from .evaluation.experiment import Recorder, MODE
+from .evaluation.client_exit import ClientExit
 
 import cv2
 import numpy as np
@@ -28,15 +31,62 @@ from .pipeline.garment_extraction_pipeline import GarmentExtractionError, Garmen
 from .pipeline.realtime_tryon_pipeline import RealtimeTryOnPipeline
 
 log = logging.getLogger("tryon")
-app = FastAPI(title="Virtual Try-On Backend")
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    global extractor, realtime
+    if realtime is None:
+        extractor = GarmentExtractionPipeline(catalog)
+        realtime = RealtimeTryOnPipeline(catalog, parser=extractor._parser)
+    try:
+        yield
+    finally:
+        await _client.close()
+        _finish("server_shutdown")
+        if _exports:
+            await asyncio.gather(*list(_exports), return_exceptions=True)
+        # Explicitly release MediaPipe graphs before Python tears down its threads.
+        for task in (realtime._pose, realtime._segmenter, extractor._pose,
+                     extractor._segmenter, extractor._parser):
+            if task is not None:
+                task.close()
+        realtime = extractor = None
+
+
+app = FastAPI(title="Virtual Try-On Backend", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.mount("/assets", StaticFiles(directory=ASSETS_DIR), name="assets")
 
-# The webcam uses small OpenCV kernels alongside MediaPipe inference.
-cv2.setNumThreads(1)
 catalog = GarmentCatalog()
 extractor = GarmentExtractionPipeline(catalog)
-_extraction_lock = asyncio.Lock()  # the photo landmarker and catalog writes are shared
+realtime = RealtimeTryOnPipeline(catalog, parser=extractor._parser)
+_lock = asyncio.Lock()  # one heavy job at a time on a laptop
+
+
+_rec = Recorder()
+_client = ClientExit()
+_connections = 0
+_exports = set()
+
+
+def _finish(reason):
+    session = _rec.detach()
+    if session is None:
+        return
+    async def write():
+        try:
+            await asyncio.to_thread(session.finish,reason)
+        except Exception:
+            logging.getLogger("uvicorn.error").exception("Debug export failed")
+    task = asyncio.create_task(write())
+    _exports.add(task)
+    task.add_done_callback(_exports.discard)
+
+
+async def _closed():
+    async with _lock:
+        _finish("desktop_exit")
 
 
 class SelectBody(BaseModel):
@@ -44,18 +94,14 @@ class SelectBody(BaseModel):
     bottom_id: str | None = None
 
 
-class StreamOptions(SelectBody):
-    wireframe: bool = False
-
-
-_legacy_selection = SelectBody()
-
-
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "pose_model": POSE_MODEL_PATH.exists(),
             "segmenter_model": SEGMENTER_MODEL_PATH.exists(), "garments": len(catalog.all()),
-            "renderer": "mesh_3d"}
+            "clothes_parser": extractor._parser.available,
+            "mirrored_preview": SETTINGS.mirrored_preview, "live_detail": SETTINGS.live_detail,
+            "top_renderer": "elliptical_3d", "mode": MODE, "desktop_watch": _client.active,
+            "exporting": bool(_exports)}
 
 
 @app.get("/garments")
@@ -64,75 +110,66 @@ def list_garments() -> dict:
 
 
 @app.post("/session/select")
-def select(body: SelectBody) -> dict:
-    global _legacy_selection
-    _legacy_selection = body
-    return body.model_dump()
+async def select(body: SelectBody) -> dict:
+    async with _lock:
+        realtime.select(body.top_id, body.bottom_id)
+    return {"top_id": realtime.top_id, "bottom_id": realtime.bottom_id}
 
 
 @app.post("/garments/extract")
-async def extract(file: UploadFile = File(...), category: str = Form("top"), name: str = Form(""),
-                  source: str = Form("person")) -> dict:
-    payload = await file.read()
-    # Read EXIF orientation for camera photos and retain alpha for product artwork.
-    flags = (cv2.IMREAD_UNCHANGED if source == "product" and not payload.startswith(b"\xff\xd8")
-             else cv2.IMREAD_COLOR)
-    image = cv2.imdecode(np.frombuffer(payload, np.uint8), flags) if payload else None
+async def extract(request: Request, file: UploadFile = File(...), category: str = Form("top"), name: str = Form("")) -> dict:
+    data = np.frombuffer(await file.read(), np.uint8)
+    try:
+        image = cv2.imdecode(data, cv2.IMREAD_COLOR) if data.size else None
+    except cv2.error:
+        image = None
     if image is None:
         raise HTTPException(400, "Could not decode the image.")
-    async with _extraction_lock:
+    async with _lock:
         try:
-            garment = await asyncio.to_thread(extractor.run, image, category, name, source=source)
+            if _rec.enabled:
+                await _client.attach(request.client, _closed)
+            garment = await asyncio.to_thread(_rec.extract, extractor, image, category, name)
         except GarmentExtractionError as exc:
             raise HTTPException(422, str(exc)) from exc
     return garment.public_dict()
 
 
 @app.delete("/garments/{garment_id}")
-async def delete_garment(garment_id: str) -> dict:
-    async with _extraction_lock:
-        if not await asyncio.to_thread(catalog.delete_user_garment, garment_id):
-            raise HTTPException(404, "Garment not found or not deletable.")
+def delete_garment(garment_id: str) -> dict:
+    if not catalog.delete_user_garment(garment_id):
+        raise HTTPException(404, "Garment not found or not deletable.")
     return {"deleted": garment_id}
-
-
-def _render_jpeg(pipeline: RealtimeTryOnPipeline, payload: bytes,
-                 options: StreamOptions) -> bytes | None:
-    if not payload:
-        return None
-    frame = cv2.imdecode(np.frombuffer(payload, np.uint8), cv2.IMREAD_COLOR)
-    if frame is None:
-        return None
-    out = pipeline.process(frame, options.top_id, options.bottom_id, wireframe=options.wireframe)
-    ok, jpg = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 82])
-    return jpg.tobytes() if ok else None
 
 
 @app.websocket("/ws/tryon")
 async def tryon_socket(ws: WebSocket) -> None:
+    global _connections
     await ws.accept()
-    pipeline = None
-    options = None
+    async with _lock:
+        if _rec.enabled:
+            await _client.attach(ws.client, _closed)
+        _connections += 1
+        realtime.reset_tracking()
     try:
-        pipeline = await asyncio.to_thread(RealtimeTryOnPipeline, catalog)
         while True:
-            message = await ws.receive()
-            if message["type"] == "websocket.disconnect":
-                break
-            if message.get("text") is not None:
-                try:
-                    options = StreamOptions.model_validate_json(message["text"])
-                except ValueError:
-                    await ws.send_text(json.dumps({"error": "Invalid try-on options."}))
-                continue
-            selection = options if options is not None else StreamOptions(**_legacy_selection.model_dump())
-            response = await asyncio.to_thread(_render_jpeg, pipeline, message["bytes"], selection)
-            if response is None:
-                await ws.close(code=1003, reason="Expected a JPEG frame.")
-                break
-            await ws.send_bytes(response)
+            payload = await ws.receive_bytes()
+            try:
+                frame = cv2.imdecode(np.frombuffer(payload, np.uint8), cv2.IMREAD_COLOR) if payload else None
+            except cv2.error:
+                frame = None
+            if frame is None:
+                await ws.close(code=1003, reason="Expected an encoded camera frame")
+                return
+            async with _lock:
+                out = await asyncio.to_thread(_rec.process, realtime, frame)
+            ok, jpg = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            if ok:
+                await ws.send_bytes(jpg.tobytes())
     except WebSocketDisconnect:
         log.info("client disconnected")
     finally:
-        if pipeline is not None:
-            await asyncio.to_thread(pipeline.close)
+        async with _lock:
+            _connections -= 1
+            if not _connections and not _client.active:
+                _finish("stream_closed")

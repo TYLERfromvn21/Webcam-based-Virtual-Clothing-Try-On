@@ -1,6 +1,7 @@
 """Central configuration for the backend."""
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,6 +18,8 @@ POSE_MODEL_PATH = POSE_MODEL_FULL_PATH if POSE_MODEL_FULL_PATH.exists() else POS
 # POSE_MODEL_PATH = POSE_MODEL_LITE_PATH
 SEGMENTER_MODEL_PATH = MODELS_DIR / "selfie_segmenter.tflite"
 
+CLOTHES_MODEL_PATH = MODELS_DIR / "selfie_multiclass_256x256.tflite"
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -28,13 +31,21 @@ class Settings:
     # Slide 02: anti-aliased down-sampling before heavy processing.
     process_width: int = 640
 
-    segment_every: int = 3  # run segmentation every N frames (1 = every frame)
+    segment_every: int = 1  # run segmentation every N frames (1 = every frame)
+
+    # The Flutter preview in the supplied recording flips the returned frame.
+    # Set TRYON_MIRRORED_PREVIEW=0 for direct JPEG output / non-mirrored clients.
+    mirrored_preview: bool = os.getenv("TRYON_MIRRORED_PREVIEW", "1").lower() not in ("0", "false", "off")
+
+    # "auto" runs the clothing parser only for likely occlusions.
+    # "off" uses fast landmarks only, "always" favours detailed occlusion.
+    live_detail: str = os.getenv("TRYON_DETAIL", "auto").lower()
 
     # Photometric adaptation strength (0 = off, 1 = full Reinhard transfer).
-    illumination_strength: float = 0.25
+    illumination_strength: float = 0.0
 
     # Soft edge width (pixels) for garment alpha (Book 10.4).
-    alpha_feather_sigma: float = 1.5
+    alpha_feather_sigma: float = 0.85
 
     # Use the slower Laplacian-pyramid blend (Book 3.5.5) instead of plain alpha.
     use_pyramid_blend: bool = False
