@@ -1,0 +1,5 @@
+MediaPipe Selfie Multiclass Segmenter (256x256), by MediaPipe / Google
+File: selfie_multiclass_256x256.tflite (unmodified)
+Source: https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Multiclass
+SHA-256: c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0
+Apache License 2.0, included in LICENSE-selfie-multiclass.txt.

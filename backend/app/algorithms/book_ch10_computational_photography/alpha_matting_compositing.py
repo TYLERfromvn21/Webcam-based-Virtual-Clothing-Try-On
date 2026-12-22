@@ -16,11 +16,10 @@ from ..book_ch03_image_processing.morphological_operations import dilate, erode
 def composite_over(foreground: np.ndarray, alpha: np.ndarray, background: np.ndarray) -> np.ndarray:
     """C = alpha*F + (1-alpha)*B. Colours float; alpha float in [0,1] with shape (H, W)."""
     active = np.asarray(alpha) > 1e-5
-    if not active.any():
+    x0,y0,w,h = cv2.boundingRect(active.view(np.uint8))
+    if w == 0:
         return background.copy()
-    ys, xs = np.where(active)
-    y0, y1 = int(ys.min()), int(ys.max()) + 1
-    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    y1,x1 = y0+h,x0+w
     region = np.s_[y0:y1, x0:x1]
     a = np.clip(alpha[region], 0.0, 1.0)[..., None]
     output = background.copy()

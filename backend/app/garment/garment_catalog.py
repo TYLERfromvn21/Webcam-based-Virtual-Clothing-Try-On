@@ -46,6 +46,7 @@ class GarmentCatalog:
     def reload(self) -> None:
         self._items.clear()
         self._load(BUILTIN_GARMENT_DIR, is_user=False)
+        self._load(ASSETS_DIR / "tryon_sample", is_user=False)  # optional extracted demo, separate index
         self._load(USER_GARMENT_DIR, is_user=True)
 
     def _load(self, directory: Path, is_user: bool) -> None:

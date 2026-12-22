@@ -1,0 +1,48 @@
+{
+  "garments": [
+    {
+      "id": "mu_red_demo",
+      "name": "MU - extracted",
+      "category": "top",
+      "image": "mu_red_demo.png",
+      "anchors": {
+        "left_shoulder": [
+          70.0,
+          115.0
+        ],
+        "right_shoulder": [
+          441.0,
+          103.0
+        ],
+        "left_hem": [
+          186.0,
+          588.0
+        ],
+        "right_hem": [
+          390.0,
+          620.0
+        ],
+        "neck_center": [
+          261.0,
+          75.0
+        ],
+        "left_sleeve_end": [
+          27.0,
+          260.0
+        ],
+        "right_sleeve_end": [
+          487.0,
+          260.0
+        ],
+        "left_mid_side": [
+          119.0,
+          379.0
+        ],
+        "right_mid_side": [
+          391.0,
+          372.0
+        ]
+      }
+    }
+  ]
+}

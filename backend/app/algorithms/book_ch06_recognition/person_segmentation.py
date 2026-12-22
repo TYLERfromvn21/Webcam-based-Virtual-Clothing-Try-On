@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 
@@ -44,4 +45,16 @@ class PersonSegmenter:
         # Selfie segmenter: if two masks are returned index 1 is "person", else the single
         # mask is "person". If your output looks inverted, swap this index (see README).
         mask = masks[1] if len(masks) > 1 else masks[0]
-        return np.clip(np.asarray(mask.numpy_view(), dtype=np.float32), 0.0, 1.0)
+        # Depending on MediaPipe, one channel may be (H,W) or (H,W,1).
+        scores = np.asarray(mask.numpy_view(), dtype=np.float32)
+        if scores.ndim == 3 and scores.shape[-1] == 1:
+            scores = scores[..., 0]
+        if scores.shape != (h, w):
+            scores = cv2.resize(scores, (w, h), interpolation=cv2.INTER_LINEAR)
+        return np.clip(scores, 0.0, 1.0)
+
+    def close(self) -> None:
+        if self._segmenter is not None:
+            self._segmenter.close()
+            self._segmenter = None
+            self.available = False

@@ -21,6 +21,7 @@ class StageTimer:
     """Accumulates mean milliseconds per named pipeline stage."""
 
     def __init__(self) -> None:
+        self.events = None
         self._sum: dict[str, float] = defaultdict(float)
         self._n: dict[str, int] = defaultdict(int)
 
@@ -30,7 +31,10 @@ class StageTimer:
         try:
             yield
         finally:
-            self._sum[name] += (time.perf_counter() - t0) * 1000.0
+            ms = (time.perf_counter() - t0) * 1000.0
+            if self.events is not None:
+                self.events.setdefault(name, []).append(ms)
+            self._sum[name] += ms
             self._n[name] += 1
 
     def report(self, reset: bool = False) -> dict[str, float]:

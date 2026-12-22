@@ -2,8 +2,7 @@
 
 Source: Szeliski Book, Section 6.4 "Semantic segmentation". Unlike the two-class selfie
 segmenter (person vs background), this model labels every pixel with one of six classes, so
-hair, skin and accessories can be separated from clothing. It runs once per uploaded photo
-(garment extraction), never per video frame: Google lists ~218 ms on a Pixel 6 CPU.
+hair, skin and accessories can be separated from clothing. Used for photo extraction and optional live occlusion refinement.
 
 Model: selfie_multiclass_256x256.tflite (see scripts/download_models.py).
 If the model file is missing, `available` is False and parse() returns None, so callers
@@ -65,3 +64,9 @@ class ClothesParser:
                 score = cv2.resize(score, (w, h), interpolation=cv2.INTER_LINEAR)
             scores.append(score)
         return np.argmax(np.stack(scores, axis=-1), axis=-1).astype(np.uint8)
+
+    def close(self) -> None:
+        if self._segmenter is not None:
+            self._segmenter.close()
+            self._segmenter = None
+            self.available = False

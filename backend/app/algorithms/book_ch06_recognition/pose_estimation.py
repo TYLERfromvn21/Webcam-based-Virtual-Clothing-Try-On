@@ -133,3 +133,8 @@ class PoseEstimator:
             people.append(PoseResult(pts, vis, wrl, (w, h)))
         people.sort(key=lambda p: p.area(), reverse=True)
         return people
+
+    def close(self) -> None:
+        if self._landmarker is not None:
+            self._landmarker.close()
+            self._landmarker = None
